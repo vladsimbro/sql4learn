@@ -164,7 +164,7 @@ const alternateDelivery="INSERT INTO customers VALUES (11,'Марта','Моск
 // distinguish genuinely data-dependent reports from constants.
 export const ALTERNATE_SQL=examAlternate+alternateDelivery+`
 INSERT INTO couriers VALUES (8,'Ирина','Пермь');
-INSERT INTO stores VALUES (8,'Южный','Орёл'),(9,'Уральский','Пермь');
+INSERT INTO stores VALUES (8,'Парк у реки','Орёл'),(9,'Парк','Пермь'),(10,'Парк','Тула');
 UPDATE customers SET registered_at='2025-11-30',city='Пермь' WHERE customer_id=11;
 INSERT INTO orders VALUES
  (999,11,7,7,'2026-04-05 00:00','delivered',2100),
@@ -174,6 +174,17 @@ INSERT INTO order_items VALUES (28,999,'Куртка',1,2100),(29,1000,'Мяч',
 INSERT INTO order_events VALUES
  (47,1023,'2026-04-05 12:01','assigned'),(48,1023,'2026-04-05 12:01','assigned'),
  (49,1023,'2026-04-05 12:20','delivered');
+-- Unclean labels, equal times and a fractional price expose shortcuts.
+UPDATE stores SET store_name='Парк Победы' WHERE store_id=7;
+UPDATE stores SET store_name='Парк у дома' WHERE store_id=1;
+UPDATE customers SET customer_name='Марта  ' WHERE customer_id=11;
+UPDATE couriers SET courier_name='Никита' WHERE courier_id=3;
+UPDATE order_items SET product_name='  Чай ' WHERE item_id=28;
+UPDATE orders SET amount=350.75 WHERE order_id=1000;
+UPDATE orders SET ordered_at='2026-04-05 00:00' WHERE order_id=1023;
+UPDATE orders SET ordered_at='2026-04-05 12:00' WHERE order_id=1020;
+UPDATE order_events SET event_at=event_at-INTERVAL '7 days'+INTERVAL '2 hours' WHERE order_id=1020;
+UPDATE user_events SET event_at='2026-01-11 15:00' WHERE event_id=46;
 INSERT INTO user_events VALUES (49,15,'2026-06-20','view',0);
 `;
-export const DATASET_VERSION=2;
+export const DATASET_VERSION=3;

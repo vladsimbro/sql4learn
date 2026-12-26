@@ -175,3 +175,14 @@
 .evidence details a,.stat small a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .evidence small{white-space:nowrap}
 #task-history p{margin:0 0 12px;line-height:1.6}
+
+/* Guided lesson supports */
+.answer-format{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;margin:12px 0 16px}
+.answer-format code{overflow-wrap:anywhere}
+.example-analysis{margin:16px 0}
+.example-analysis>summary{cursor:pointer;color:var(--blue);font-weight:700;font-size:14px;padding:12px 0}
+.lesson-hints>strong,.lesson-hints summary,.lesson-hints details p{font-size:13px}
+#lesson-schema,#task-editor{scroll-margin-top:85px}
+#lesson-schema .small{line-height:1.6}
+#lesson-schema .schema-table td{overflow-wrap:anywhere}
+#lesson-schema button[data-scroll]{margin-top:12px}
