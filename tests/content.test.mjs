@@ -1,3 +1,5 @@
+import {practiceHelp} from '../src/practice-help.js';
+import {exampleFeedback} from '../src/example-feedback.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
@@ -229,11 +231,22 @@ test('Every SQL answer executes on original and adversarial PostgreSQL fixtures'
   assert.equal(Number(duplicate.rows[0].n),2,'The base fixture must contain a meaningful potential duplicate');
   const withoutHistory=await base.query('SELECT COUNT(*) AS n FROM order_events WHERE order_id=1014');
   assert.equal(Number(withoutHistory.rows[0].n),0,'The base fixture must include missing event history');
+  assert.deepEqual(Object.keys(practiceHelp).sort(),tasks.map(t=>t.id).sort());
+  assert.equal(new Set(Object.values(practiceHelp).map(item=>item.tip)).size,tasks.length);
+  assert.deepEqual(Object.keys(exampleFeedback).sort(),lessons.map(l=>l.id).sort());
+  const reports=[];
+  // An exercise must require more than renaming the columns or switching the sort direction.
+  const neutral=result=>({
+    fields:result.fields.map((field,i)=>({...field,name:String(i)})),
+    rows:result.rows.map(row=>({...Object.values(row)}))
+  });
   const examples=[];
   for(const lesson of lessons){
     const observed=await queryReadOnly(base,lesson.example);
     assert.ok(observed.fields.length>0,lesson.id+' example must execute in actual PostgreSQL');
     const other=await queryReadOnly(alt,lesson.example);
+    assert.equal(observed.rows.length,exampleFeedback[lesson.id].rows,lesson.id+' stale example feedback');
+    reports.push({id:lesson.id,base:neutral(observed),alt:neutral(other)});
     examples.push({id:lesson.id,observed,other});
     assert.ok(other.fields.length>0,lesson.id+' example must also execute on alternate data');
   }
@@ -244,6 +257,18 @@ test('Every SQL answer executes on original and adversarial PostgreSQL fixtures'
     assert.ok(original.fields.length>0,task.id+' returns no columns');
     assert.ok(original.rows.length>0,task.id+' unexpectedly empty on original dataset');
     assert.ok(variant.rows.length>0,task.id+' unexpectedly empty on test dataset');
+    if(taskById[task.id]){
+      const help=practiceHelp[task.id];
+      assert.deepEqual(help.columns,original.fields.map(f=>f.name),task.id);
+      assert.equal(help.rows,original.rows.length,task.id);
+      assert.ok(help.tip.length>=36&&help.tables.every(name=>Object.hasOwn(SCHEMA,name)),task.id);
+      const first=neutral(original),second=neutral(variant);
+      for(const report of reports){
+        if(!compareResults(report.base,first,false).ok)continue;
+        assert.equal(compareResults(report.alt,second,false).ok,false,task.id+' repeats '+report.id);
+      }
+      reports.push({id:task.id,base:first,alt:second});
+    }
     if(task.lessonId||task.assessmentId){
       // Only constant expressions and a fixed calendar are data independent.
       if(!['start-1','start-2','start-3','date-13'].includes(task.id))

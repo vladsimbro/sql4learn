@@ -1,3 +1,5 @@
+import {exampleFeedback} from './example-feedback.js';
+import {practiceHelp} from './practice-help.js';
 import {modules,lessons,tasks,lessonById,taskById,moduleById,upcomingModules,projects} from './content.js';
 import {assessments,assessmentById} from './assessments.js';
 import {xrayScenarios,xrayById} from './xray.js';
@@ -146,9 +148,9 @@ function predictionGuide(l,state){
  return `<div class="lesson-prediction">
   <p class="section-eyebrow">ПРОГНОЗ ДО ЗАПУСКА SQL</p>
   <p>${esc(guide.predict)}</p>
-  <label for="example-prediction">Сколько строк ожидаешь в результате? <span class="muted">(необязательно)</span></label>
+  <label for="example-prediction">Сколько строк данных получится без заголовка? <span class="muted">(необязательно)</span></label>
   <input id="example-prediction" type="number" min="0" max="1000000" step="1" inputmode="numeric" placeholder="Например, 1" value="${Number.isInteger(forecast)?forecast:''}" aria-describedby="prediction-hint">
-  <div id="prediction-hint" class="small muted">Сначала подумай, потом запусти пример и сверь предположение с настоящим PostgreSQL.</div>
+  <div id="prediction-hint" class="small muted">Если для подсчёта не хватает данных, оставь поле пустым. Прогноз не влияет на зачёт.</div>
   ${verified?`<div class="prediction-result ${forecast===actual?'correct':'review'}">${forecast===actual?'Прогноз числа строк подтвердился.':'Прогноз: '+forecast+' строк. Фактически: '+actual+'. Найди этап SQL, который изменил количество строк.'}</div>`:''}
  </div>`;
 }
@@ -163,44 +165,64 @@ function renderWalkthrough(l){
  const stageNames=['Сначала — исходные данные','Затем — действие SQL','Наконец — проверь результат'];
  const grid=(table)=>`<div class="walkthrough-table"><strong>${esc(table.label)}</strong><div class="table-scroll"><table><thead><tr>${table.columns.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${table.rows.map(row=>`<tr>${row.map(cell=>`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
  return `<div class="lesson-walkthrough" id="lesson-walkthrough"><p class="section-eyebrow">ЛОГИКА БЕЗ ЗУБРЁЖКИ</p><h2>Разберём на маленьком примере</h2>
- <p>Пройди эти шаги мысленно, а затем сравни с результатом настоящего запроса ниже. Здесь важнее понять, почему меняются строки, чем запомнить команду.</p>
+ <p>Проследи, что происходит со строками. Сравни каждый шаг с запросом выше.</p>
  <div class="walkthrough-steps">${steps.map((step,i)=>`<article class="walkthrough-step"><div class="walkthrough-step-header"><span>${i+1}</span><strong>${esc(stageNames[i])}</strong></div><p>${esc(step)}</p></article>`).join('')}</div>
- ${visual?`<div class="walkthrough-visual"><h3>${esc(visual.title)}</h3><p class="walkthrough-disclaimer">Это условный маленький пример для объяснения, а не строки учебной базы. Ниже ты запустишь настоящий SQL.</p><div class="walkthrough-tables">${grid(visual.before)}<span class="walkthrough-arrow" aria-hidden="true">→</span>${grid(visual.after)}</div><p class="walkthrough-insight">${esc(visual.insight)}</p></div>`:''}</div>`;
+ ${visual?`<div class="walkthrough-visual"><h3>${esc(visual.title)}</h3><p class="walkthrough-disclaimer">Для наглядности здесь используются условные данные.</p><div class="walkthrough-tables">${grid(visual.before)}<span class="walkthrough-arrow" aria-hidden="true">→</span>${grid(visual.after)}</div><p class="walkthrough-insight">${esc(visual.insight)}</p></div>`:''}</div>`;
 }
 function quiz(state,l){
+ // Keep saved answer IDs stable while varying the visible position of the correct option.
+ const position=Array.from(l.id).reduce((hash,c)=>(hash*31+c.charCodeAt(0))>>>0,0)%3;
+ const choices=l.quiz.choices.map((text,i)=>({text,i}));
+ const offset=(l.quiz.correct-position+3)%3;
  const selection=state.progress.quiz[l.id],hasAnswer=Number.isInteger(selection);
  return `<section class="card lesson-section"><p class="section-eyebrow">ПРОВЕРКА ПОНИМАНИЯ</p><h2>${esc(l.quiz.question)}</h2>
- <div class="question-options">${l.quiz.choices.map((text,i)=>`<button class="option ${hasAnswer&&selection===i?(i===l.quiz.correct?'correct':'wrong'):''}" data-quiz="${i}" data-lesson="${l.id}"><span>${String.fromCharCode(65+i)}</span>${esc(text)}</button>`).join('')}</div>
+ <div class="question-options">${choices.slice(offset).concat(choices.slice(0,offset)).map(({text,i},index)=>`<button class="option ${hasAnswer&&selection===i?(i===l.quiz.correct?'correct':'wrong'):''}" data-quiz="${i}" data-lesson="${l.id}"><span>${String.fromCharCode(65+index)}</span>${esc(text)}</button>`).join('')}</div>
  ${hasAnswer?`<div class="feedback ${selection===l.quiz.correct?'success':'error'}"><strong>${selection===l.quiz.correct?'Верно.':'Есть ошибка — попробуй ещё раз.'}</strong>${esc(l.quiz.why)}</div>`:''}</section>`;
 }
-const flow={start:['SELECT','Вычисление выражений','Таблица результата'],filter:['FROM','WHERE','SELECT','ORDER BY'],aggregate:['FROM','WHERE','GROUP BY','Агрегаты','HAVING','SELECT'],dates:['Календарные границы','FROM / generate_series','JOIN / WHERE','GROUP BY период','SELECT'],joins:['FROM','JOIN ... ON','WHERE','SELECT'],cte:['WITH: этапы','Внешний SELECT','Результат'],windows:['Исходные строки','PARTITION BY','ORDER BY','OVER: значение'],product:['События','Зерно и уникальные люди','JOIN / CTE','Когорта / канал','Агрегаты и метрика'],audit:['Выбрать зерно','Проверить ключи','Свернуть детали','JOIN / CTE','Сверить метрику']};
-// Specific flows keep UNION, aggregates and windows from inheriting misleading JOIN diagrams.
-const lessonFlows={
- 'keys-relations':['PK справочника','FK заказа','Число совпадений','Зерно ответа'],
- 'cross-join':['Таблица A','Таблица B','Все пары A × B','Дополнительный WHERE'],
- 'self-join':['Источник a','Тот же источник b','Условие связи','Исключение зеркальных пар'],
- 'logical-order':['FROM / JOIN','WHERE','GROUP BY','HAVING','SELECT','ORDER BY','LIMIT'],
- 'set-union':['SELECT A','SELECT B','UNION / UNION ALL','Повторы','Результат'],
- 'set-compare':['Набор A','Набор B','INTERSECT / EXCEPT','Общие / отсутствующие'],
- 'safe-ratios':['Подходящие строки','Числитель','NULLIF(знаменатель,0)','Процент'],
- 'string-agg':['Строки группы','ORDER BY внутри агрегата','STRING_AGG','Одна подпись'],
- 'correlated-scalar':['Внешняя строка','Связанный SELECT','Одно значение','Следующая строка'],
- 'window-ntile':['ORDER BY','PARTITION BY','NTILE / PERCENT_RANK','Новый столбец'],
- 'stat-median':['Подходящие суммы','ORDER BY внутри PERCENTILE','Медиана / перцентиль','Один итог'],
- 'rollup-totals':['GROUP BY фактов','ROLLUP / GROUPING SETS','Подытоги','Общий итог']
+const tableMeaning={
+ customers:'клиент',orders:'заказ',stores:'магазин',couriers:'курьер',order_items:'товарная позиция заказа',
+ order_events:'событие по заказу',app_users:'зарегистрированный пользователь',user_events:'действие пользователя'
 };
-function flowChart(m,lessonId){const items=lessonFlows[lessonId]||flow[m]||flow.start;return `<div class="flow-steps">${items.map((item,i)=>`${i?'<i>→</i>':''}<span>${esc(item)}</span>`).join('')}</div>`;}
+const columnMeaning={
+ customer_id:'номер клиента',customer_name:'имя клиента',city:'город',registered_at:'дата регистрации',
+ store_id:'номер магазина',store_name:'название магазина',courier_id:'номер курьера',courier_name:'имя курьера',
+ order_id:'номер заказа',ordered_at:'время оформления',status:'статус заказа',amount:'сумма',
+ item_id:'номер позиции',product_name:'название товара',quantity:'количество',unit_price:'цена за единицу',
+ user_id:'номер пользователя',user_name:'имя пользователя',signup_date:'дата регистрации',channel:'канал привлечения',
+ event_id:'номер события',event_at:'время события',event_type:'тип события'
+};
+const tableNotes={
+ orders:'delivered — доставлен, cancelled — отменён, in_transit — в пути. NULL в courier_id означает, что курьера пока нет.',
+ user_events:'view — просмотр, add_to_cart — добавление в корзину, purchase — покупка.',
+ order_events:'created — создан, assigned — назначен курьер, in_transit — в пути, delivered — доставлен, cancelled — отменён.'
+};
+function practiceHints(task){
+ const help=practiceHelp[task.id];
+ const source=help.tables.length?help.tables.map(table=>table+' — одна строка ('+tableMeaning[table]+').').join(' '):
+  task.id==='date-13'?'Создай последовательность дат с помощью generate_series.':'Для вычисления достаточно SELECT выражение AS имя. В этом задании таблица не нужна.';
+ return `<div class="lesson-hints"><strong>Если застрял, открывай подсказки по одной</strong>
+  <details><summary>1. С чего начать</summary><p>${esc(source)}</p></details>
+  <details><summary>2. Как применить приём</summary><p>${esc(help.tip)}</p></details>
+  <details><summary>3. Как проверить результат</summary><p>На учебных данных ожидается строк без заголовка — ${help.rows}. ${task.ordered?'Проверяется и порядок строк.':'Порядок строк здесь не важен.'} Проверь и на других значениях в уме. Данные при проверке меняются.</p></details></div>`;
+}
+function answerFormat(task){
+ const {tables,columns}=practiceHelp[task.id];
+ return `<div class="answer-format">Столбцы по порядку <code>${esc(columns.join(', '))}</code>
+  ${tables.length?'<button class="btn small" data-scroll="lesson-schema">Таблицы и примеры данных</button>':''}</div>`;
+}
 function taskEditor(state,task,exam=false,withHelp=false){
  const note=state.progress.drafts[task.id]??task.brokenSQL??'',result=state.result?.taskId===task.id?state.result:null;
  return `<section class="card lesson-task" id="task-editor">
   <div class="task-head"><div><p class="task-overline">САМОСТОЯТЕЛЬНЫЙ SQL · ${esc(task.id)}</p><h2>${esc(task.title)}</h2></div>${done(state,task.id)?pill('✓ Решено','teal'):pill('Задача')}</div>
   <p class="task-desc">${esc(task.prompt)}</p>
+  ${withHelp?answerFormat(task):''}
+  ${withHelp&&task.id==='start-1'?'<p class="task-desc">Напиши запрос в тёмном поле ниже. «Выполнить» покажет таблицу. «Проверить SQL» сравнит её с ожидаемым ответом и засчитает верное решение. Попытки не ограничены.</p>':''}
   <div id="task-history">${taskHistory(state,task.id)}</div>
   <div class="editor-shell"><div class="editor-top"><span>query.sql · PostgreSQL</span><strong>${state.engineReady?'● Готов к запросам':'○ Инициализация'}</strong></div>
   <textarea class="sql-editor" id="sql-editor" spellcheck="false" autocomplete="off" autocapitalize="off" data-draft="${esc(task.id)}" aria-label="SQL-редактор">${esc(note)}</textarea>
   <div class="editor-shortcuts"><span>Ctrl / Cmd + Enter — проверить</span><span>SQL · read only</span></div></div>
   <div class="task-actions"><button class="btn primary" data-action="check" data-task-id="${esc(task.id)}" ${!state.engineReady?'disabled':''}>Проверить SQL</button><button class="btn" data-action="run" data-task-id="${esc(task.id)}" ${!state.engineReady?'disabled':''}>Выполнить</button>${exam?'':`${withHelp?'':`<button class="btn" data-action="hint" data-task-id="${esc(task.id)}">Подсказка</button>`}<button class="btn" data-action="solution" data-task-id="${esc(task.id)}">Разобрать решение</button>`}</div>
-  ${withHelp?`<div class="lesson-hints"><strong>Если застрял — открой помощь по одному шагу</strong><details><summary>Подсказка 1 · с чего начать</summary><p>${esc(getLessonGuide(task.lessonId||state.route?.id)?.goal||'Определи, что означает одна строка будущего результата.')}</p></details><details><summary>Подсказка 2 · какую ошибку проверить</summary><p>${esc(getLessonGuide(task.lessonId||state.route?.id)?.pitfall||'Проверь смысл строк и условия выборки.')}</p></details><details><summary>Подсказка 3 · проверь себя перед отправкой</summary><p>${esc(getLessonGuide(task.lessonId||state.route?.id)?.check||'Проверь ожидаемые строки, имена и порядок результата.')}</p></details></div>`:''}
+  ${withHelp?practiceHints(task):''}
   <div id="task-feedback" role="status" aria-live="polite">${result?renderFeedback(result):''}</div><div id="task-result">${result?.query?renderQueryTable(result.query):''}</div>
  </section>`;
 }
@@ -251,15 +273,18 @@ function masteryPanel(state,l){const m=mastery(state.progress,l);return `<sectio
  ${m.grandfathered?'<p class="small muted">Зачёт старой версии сохранён. Появились новые упражнения для дополнительного закрепления.</p>':'<p class="small muted">Отметка чтения сама по себе не подтверждает владение SQL.</p>'}
  <button class="btn small" data-action="read" data-lesson="${l.id}">${m.read?'✓ Материал прочитан':'Отметить прочитанным'}</button></section>`;}
 function schemaPanel(state,scope=''){
+ const guided=state.route?.page==='lesson';
  const available=examSchemas[scope]|| (scope==='support.'?SUPPORT_SCHEMA:scope==='inventory.'?INVENTORY_SCHEMA:SCHEMA);
  const names=Object.keys(available);
  const name=Object.hasOwn(available,state.schema)?state.schema:names[0];
  const selected=available[name]||[];
  const preview=state.previewTable?.name===name?state.previewTable.query:null;
- return `<section class="card side-card"><h3>${scope?'Самостоятельная схема · '+esc(scope.slice(0,-1)):'Учебная база / схема'}</h3>
+ return `<section class="card side-card" id="lesson-schema"><h3>${scope?'Самостоятельная схема · '+esc(scope.slice(0,-1)):'Учебная база / схема'}</h3>
  <div class="schema-menu">${names.map(key=>`<button data-schema="${esc(key)}" class="${key===name?'active':''}">${esc(key)}</button>`).join('')}</div>
- <table class="schema-table"><tbody>${selected.map(([column,type])=>`<tr><td>${esc(column)}</td><td>${esc(type)}</td></tr>`).join('')}</tbody></table>
- ${scope?`<button class="btn small" data-action="preview-schema" data-table-name="${esc(name)}" ${!state.engineReady?'disabled':''} style="margin-top:12px">Посмотреть первые 8 строк</button>${preview?renderQueryTable(preview):''}<p class="small muted">Таблицы находятся в отдельной схеме PostgreSQL <code>${esc(scope.slice(0,-1))}</code>. Исследуй состав данных перед решением.</p>`:`<p class="small muted" style="line-height:1.6;margin:13px 0 0">Видны настоящие таблицы PostgreSQL, доступные во всех упражнениях.</p>`}
+ ${guided?`<p class="small">Одна строка — ${esc(tableMeaning[name])}. ${esc(tableNotes[name]||'')}</p>`:''}
+ ${guided&&selected.some(([,type])=>type.includes('PK'))?'<p class="small muted">PK — уникальный номер строки. FK — ссылка на строку другой таблицы.</p>':''}
+ <table class="schema-table"><tbody>${selected.map(([column,type])=>`<tr><td>${esc(column)}</td><td>${guided?esc(columnMeaning[column])+'<br>':''}${esc(type)}</td></tr>`).join('')}</tbody></table>
+ ${scope||guided?`<button class="btn small" data-action="preview-schema" data-table-name="${esc(name)}" ${!state.engineReady?'disabled':''} style="margin-top:12px">Посмотреть до 8 строк</button>${preview?renderQueryTable(preview):''}${guided?'<button class="btn small" data-scroll="task-editor">Вернуться к запросу</button>':`<p class="small muted">Таблицы находятся в отдельной схеме PostgreSQL <code>${esc(scope.slice(0,-1))}</code>. Исследуй состав данных перед решением.</p>`}`:`<p class="small muted" style="line-height:1.6;margin:13px 0 0">Видны настоящие таблицы PostgreSQL, доступные во всех упражнениях.</p>`}
  </section>`;}
 function activeTask(state,l){return l.tasks.find(t=>t.id===state.activeTaskId)||l.tasks[0];}
 export function renderLesson(state,id){
@@ -275,12 +300,12 @@ export function renderLesson(state,id){
  <section class="card lesson-section" id="lesson-theory">${objective(l,state)}<h2>Разберём по шагам</h2>
  ${l.theory.map(p=>`<p>${esc(p)}</p>`).join('')}
  <div class="subtle-line"></div><p class="section-eyebrow">ПРИМЕР ЗАПРОСА</p>
- ${renderWalkthrough(l)}
- ${predictionGuide(l,state)}
  <pre class="sql-code">${esc(l.example)}</pre>
+ ${predictionGuide(l,state)}
  <div class="task-actions"><button class="btn" data-action="run-example" data-example-id="${esc(l.id)}" ${!state.engineReady?'disabled':''}>Выполнить и проверить предположение</button></div>
  <div id="lesson-example-result" aria-live="polite">${state.exampleResult?.lessonId===l.id?(state.exampleResult.error?`<div class="feedback error"><strong>Ошибка выполнения примера</strong>${esc(state.exampleResult.error)}</div>`:renderQueryTable(state.exampleResult.query)):''}</div>
- <p class="small muted">Логический путь от исходных данных к результату</p>${flowChart(m.id,l.id)}
+ ${state.exampleResult?.lessonId===l.id&&state.exampleResult.query?`<div class="lesson-self-check" role="status"><strong>Строк в результате — ${state.exampleResult.query.rows.length}</strong><p>${esc(exampleFeedback[l.id].why)}</p></div>`:''}
+ <details class="example-analysis" ${state.exampleResult?.lessonId===l.id&&state.exampleResult.query?'open':''}><summary>Разбор примера по шагам</summary>${renderWalkthrough(l)}</details>
  <p><strong>Почему это важно.</strong> ${esc(l.insight)}</p>${misconceptionGuide(l)}</section>
  <div id="lesson-quiz">${quiz(state,l)}</div>
  <div class="lesson-tools">${l.tasks.map((task,i)=>`<button class="tab ${task.id===t.id?'active':''}" data-task-tab="${task.id}">${done(state,task.id)?'✓ ':''}Задача ${i+1}</button>`).join('')}</div>

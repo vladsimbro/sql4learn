@@ -1,5 +1,7 @@
 import {modules,lessons,tasks,lessonById,taskById,moduleById} from './content.js';
 import {assessments,assessmentTaskById,assessmentById} from './assessments.js';
+import {practiceHelp} from './practice-help.js';
+import {SCHEMA} from './data.js';
 import {examSchemas} from './checkpoints.js';
 import {SUPPORT_SCHEMA} from './project-data.js';
 import {INVENTORY_SCHEMA} from './inventory-data.js';
@@ -82,6 +84,10 @@ function render({keepScroll=false}={}){
   if(typeof focused.selectionStart==='number')selection={start:focused.selectionStart,end:focused.selectionEnd,direction:focused.selectionDirection,top:focused.scrollTop,left:focused.scrollLeft};
  }
  state.route=route;activeTask(route);
+ if(!sameRoute){
+  state.previewTable=null;
+  if(route.page==='lesson')state.schema=practiceHelp[state.activeTaskId]?.tables[0]||'orders';
+ }
  const page=renderPage(state,route);$('#app').innerHTML=page.html;
  $('#app').querySelectorAll('button[data-schema],button[data-filter],button[data-task-tab],button[data-exam-tab],button[data-project-task],button[data-xray-step],button[data-xray-scenario],button[data-quiz]').forEach(button=>button.setAttribute('aria-pressed',String(button.classList.contains('active')||button.classList.contains('correct')||button.classList.contains('wrong'))));
  document.title=page.title+' · SQL4Learn';
@@ -142,7 +148,7 @@ async function previewSchemaTable(tableName){
  const route=location.hash;
  const exam=state.route?.page==='exam'?assessmentById[state.route.id]:null;
  const project=state.route?.page==='project'?independentProjectById[state.route.id]:null;
- const schema=project?.schemaPrefix==='support.'?SUPPORT_SCHEMA:project?.schemaPrefix==='inventory.'?INVENTORY_SCHEMA:examSchemas[exam?.schemaPrefix];
+ const schema=state.route?.page==='lesson'?SCHEMA:project?.schemaPrefix==='support.'?SUPPORT_SCHEMA:project?.schemaPrefix==='inventory.'?INVENTORY_SCHEMA:examSchemas[exam?.schemaPrefix];
  if(!schema||!Object.hasOwn(schema,tableName))return;
  if(!state.engineReady||!state.db){toast('PostgreSQL ещё запускается.');return;}
  try{
@@ -292,13 +298,19 @@ function onClick(event){
   if(state.route?.page==='recall'&&skill&&reviewStatus(state.progress,skill).due){
     state.queryRequest=(state.queryRequest||0)+1;
     state.activeTaskId=skill.id;state.result=null;state.recallFeedback=null;
-    render({keepScroll:true});document.getElementById('task-editor')?.scrollIntoView({block:'start'});
+    const tables=practiceHelp[state.activeTaskId]?.tables;
+  if(state.route.page==='lesson'&&tables?.length&&!tables.includes(state.schema)){
+   state.schema=tables[0];state.previewTable=null;
+  }
+  render({keepScroll:true});document.getElementById('task-editor')?.scrollIntoView({block:'start'});
   }
   return;
  }
  if(button.dataset.scroll){
   const target=document.getElementById(button.dataset.scroll);
   target?.scrollIntoView({behavior:'smooth',block:'start'});
+  if(button.dataset.scroll==='lesson-schema')target?.querySelector('button.active')?.focus({preventScroll:true});
+  if(button.dataset.scroll==='task-editor')target?.querySelector('textarea')?.focus({preventScroll:true});
   if(button.dataset.scroll==='lesson-quiz')target?.querySelector('button')?.focus({preventScroll:true});
   return;
  }

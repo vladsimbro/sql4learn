@@ -30,7 +30,10 @@ export function boundedDatabase(database){
    // A server-side cursor bounds rows before JavaScript result materialization.
    // FETCH preserves the original query's fields, duplicates and ordered stream.
    await database.exec('DECLARE sql4learn_result NO SCROLL CURSOR FOR '+safe);
-   const result=await database.query('FETCH FORWARD '+(SQL_LIMITS.resultRows+1)+' FROM sql4learn_result');
+   // PostgreSQL DATE and TIMESTAMP have no timezone. Preserve wall time and microseconds.
+   const result=await database.query('FETCH FORWARD '+(SQL_LIMITS.resultRows+1)+' FROM sql4learn_result',[],{
+    parsers:{1082:value=>value,1114:value=>value}
+   });
    return checkResult(result);
   }
  };

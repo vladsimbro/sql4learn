@@ -5,7 +5,7 @@ export const supplementaryLessonPractice=[
     "task": {
       "id": "route-extra-01",
       "title": "Товарные позиции — не заказы",
-      "prompt": "Исследуй полный состав товарных позиций и убедись, что в нём может быть больше строк, чем заказов. Выведи исходные записи без фильтров.",
+      "prompt": "Выведи таблицу товарных позиций order_items целиком. Сравни строки с order_id 1001. Почему одному заказу соответствуют две записи?",
       "sql": "SELECT * FROM order_items;",
       "ordered": false
     }
@@ -75,8 +75,8 @@ export const supplementaryLessonPractice=[
     "task": {
       "id": "route-extra-08",
       "title": "Счётчик без размножения",
-      "prompt": "Для каждого магазина посчитай количество различных заказов, имеющих хотя бы одну товарную позицию. Несколько позиций одного заказа не должны увеличить показатель. Верни store_id и orders_with_items.",
-      "sql": "SELECT o.store_id,COUNT(DISTINCT o.order_id) AS orders_with_items FROM orders o JOIN order_items i ON i.order_id=o.order_id GROUP BY o.store_id;",
+      "prompt": "Для каждого магазина из stores верни store_id и число разных заказов хотя бы с одной позицией orders_with_items. Сохрани магазины без таких заказов с нулём.",
+      "sql": "SELECT s.store_id,COUNT(DISTINCT i.order_id) AS orders_with_items FROM stores s LEFT JOIN orders o ON o.store_id=s.store_id LEFT JOIN order_items i ON i.order_id=o.order_id GROUP BY s.store_id;",
       "ordered": false
     }
   },
@@ -135,7 +135,7 @@ export const supplementaryLessonPractice=[
     "task": {
       "id": "route-extra-14",
       "title": "Изменение чека относительно прошлого",
-      "prompt": "Для каждого заказа посчитай разницу между его суммой и суммой предыдущего заказа того же покупателя. У первого заказа разница неизвестна. Верни order_id и amount_delta.",
+      "prompt": "Вычти из суммы каждого заказа сумму предыдущего заказа того же покупателя. Порядок — по ordered_at, затем order_id по возрастанию. Для первого оставь NULL. Верни order_id и amount_delta.",
       "sql": "SELECT order_id,amount-LAG(amount) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id) AS amount_delta FROM orders;",
       "ordered": false
     }

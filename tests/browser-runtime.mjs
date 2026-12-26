@@ -4,7 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 
 const base=process.env.BASE_URL||'http://127.0.0.1:4173/';
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
-const context=await browser.newContext({viewport:{width:1400,height:900},reducedMotion:'reduce'});
+const context=await browser.newContext({timezoneId:'Europe/Moscow',viewport:{width:1400,height:900},reducedMotion:'reduce'});
 const page=await context.newPage();
 const ready=()=>page.locator('#engine-status.ready').waitFor({timeout:120000});
 const run=async sql=>{
@@ -24,6 +24,8 @@ try{
  await page.locator('#task-result td').waitFor();
  assert.equal((await page.locator('#task-result td').first().innerText()).trim(),'18');
 
+ await run("SELECT TIMESTAMP '2026-04-05 00:00' AS midnight");
+ await page.getByText('2026-04-05 00:00:00',{exact:true}).waitFor();
  await run('SELECT pg_sleep(30)');
  // A responsive main thread must process keyboard/focus/theme actions during WASM SQL.
  const theme=await page.locator('html').getAttribute('data-theme');

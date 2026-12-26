@@ -15,14 +15,14 @@ export const advancedAdditions=[
       ],
       "example": "SELECT city FROM customers\nUNION\nSELECT city FROM stores;",
       "quiz": {
-        "question": "Чем UNION ALL отличается от UNION?",
+        "question": "В одном списке городов два раза есть Тула, в другом один раз. Сколько строк с Тулой дадут UNION и UNION ALL соответственно?",
         "choices": [
-          "Сохраняет повторения строк",
-          "Всегда сортирует по убыванию",
-          "Объединяет таблицы по ключу"
+          "1 и 3",
+          "2 и 3",
+          "1 и 2"
         ],
         "correct": 0,
-        "why": "UNION ALL складывает все строки, а UNION удаляет полные повторы."
+        "why": "UNION удаляет все повторы в общем результате. UNION ALL сохраняет каждое вхождение из обеих выборок."
       },
       "tasks": [
         {
@@ -42,7 +42,7 @@ export const advancedAdditions=[
         {
           "id": "set-3",
           "title": "Общий список названий",
-          "prompt": "Для проверки одноимённых сущностей собери единый список названий покупателей и курьеров. Дубли одинаковых имён должны встречаться лишь один раз; столбец person_name.",
+          "prompt": "Для проверки совпадений собери имена всех покупателей и курьеров в столбец person_name. Каждое имя должно встретиться ровно один раз.",
           "sql": "SELECT customer_name AS person_name FROM customers UNION SELECT courier_name AS person_name FROM couriers;",
           "ordered": false
         }
@@ -74,14 +74,14 @@ export const advancedAdditions=[
       ],
       "example": "SELECT store_id FROM orders WHERE status='delivered'\nINTERSECT\nSELECT store_id FROM orders WHERE status='cancelled';",
       "quiz": {
-        "question": "Что возвращает A EXCEPT B?",
+        "question": "В A есть магазины 1, 2, 3. В B есть 2, 4. Что останется после A EXCEPT B?",
         "choices": [
-          "То, что есть в A, но отсутствует в B",
-          "Всё, что есть в любом наборе",
-          "Только совпадающие строки"
+          "1 и 3",
+          "2",
+          "4"
         ],
         "correct": 0,
-        "why": "EXCEPT — направленная разность двух результатов, порядок операндов важен."
+        "why": "От первого набора вычитаем совпадения со вторым. Номер 4 не входил в первый набор."
       },
       "tasks": [
         {
@@ -106,14 +106,14 @@ export const advancedAdditions=[
           "ordered": false
         }
       ],
-      "insight": "EXCEPT работает с уже подготовленными списками; для сложных условий на связанные строки обычно нужен NOT EXISTS."
+      "insight": "Сравни список всех магазинов со списком магазинов, у которых есть заказы. Разность в одном направлении покажет пустые магазины, а в обратном поможет заметить ссылки на неизвестные магазины."
     },
     "guide": {
       "requires": [
         "set-union"
       ],
       "goal": "Находить общие и отсутствующие строки в двух результирующих множествах.",
-      "predict": "Какие магазины останутся после stores EXCEPT delivered_store_ids?",
+      "predict": "Какие магазины попадут в пересечение? Что изменится, если из полного списка магазинов вычесть магазины с доставками?",
       "pitfall": "EXCEPT не симметричен: A EXCEPT B и B EXCEPT A означают разное.",
       "check": "Объясни, когда использовать INTERSECT для общего множества, а когда UNION для объединения."
     }
@@ -128,7 +128,7 @@ export const advancedAdditions=[
       "lead": "Отрицание связи должно работать даже при отсутствующих значениях.",
       "theory": [
         "NOT EXISTS проверяет, что для текущей строки не существует ни одной подходящей записи в подзапросе. Например, можно отобрать магазины, у которых вообще нет заказов. Как только у магазина появится один заказ, он перестанет удовлетворять условию.",
-        "NOT IN выглядит короче, но содержит неприятную ловушку: если список подзапроса содержит NULL, сравнение «не принадлежит списку» может стать UNKNOWN и не вернуть ожидаемые строки. Представь список назначений курьеров, где несколько заказов ещё не имеют courier_id.",
+        "Проверь 3 NOT IN (1, 2, NULL). Число 3 отличается от 1 и 2. Но неизвестно, отличается ли оно от пропущенного значения. Итог UNKNOWN не проходит WHERE. У NOT EXISTS такой проблемы с чужим пропуском нет.",
         "Когда проверяешь отсутствие связанных записей, NOT EXISTS часто выражает бизнес-смысл яснее и безопаснее. LEFT JOIN ... IS NULL тоже подходит, но важно проверять непустой ключ справа, а не произвольное поле."
       ],
       "example": "SELECT c.courier_id FROM couriers c\nWHERE NOT EXISTS (\n SELECT 1 FROM orders o\n WHERE o.courier_id=c.courier_id\n);",
@@ -172,7 +172,7 @@ export const advancedAdditions=[
         "exists"
       ],
       "goal": "Использовать NOT EXISTS для проверки отсутствия связанных записей и объяснять ловушку NULL.",
-      "predict": "Предскажи результат NOT IN для курьера, если подзапрос выдаёт 1, 2 и NULL.",
+      "predict": "У курьера номер 3. Пройдёт ли он проверку 3 NOT IN (1, 2, NULL) в WHERE?",
       "pitfall": "NOT IN с NULL в подзапросе может не вернуть вообще ни одной ненулевой строки.",
       "check": "Чем NOT EXISTS отличается от NOT IN на значениях с NULL?"
     }
@@ -212,14 +212,14 @@ export const advancedAdditions=[
         {
           "id": "lead-2",
           "title": "Что заказали после",
-          "prompt": "Для каждого заказа покажи его номер, идентификатор клиента и сумму следующего заказа того же покупателя next_amount.",
+          "prompt": "Для каждого заказа верни order_id, customer_id и сумму следующего заказа того же покупателя next_amount. Иди по ordered_at, затем order_id по возрастанию. Для последнего верни NULL.",
           "sql": "SELECT order_id,customer_id,LEAD(amount) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id) AS next_amount FROM orders;",
           "ordered": false
         },
         {
           "id": "lead-3",
           "title": "Ожидание до следующего заказа",
-          "prompt": "Вычисли промежуток времени от каждого заказа до следующего заказа того же покупателя. Верни номер заказа и интервал until_next; если следующего заказа нет, оставь NULL.",
+          "prompt": "Вычисли время до следующего заказа того же покупателя в порядке ordered_at, затем order_id по возрастанию. Верни order_id и интервал until_next. Для последнего оставь NULL.",
           "sql": "SELECT order_id,LEAD(ordered_at) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id)-ordered_at AS until_next FROM orders;",
           "ordered": false
         }
@@ -251,14 +251,14 @@ export const advancedAdditions=[
       ],
       "example": "SELECT order_id,\n AVG(amount) OVER(ORDER BY ordered_at,order_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS last_three_avg\nFROM orders;",
       "quiz": {
-        "question": "Что означает 2 PRECEDING в рамке ROWS?",
+        "question": "Суммы по порядку равны 10, 20, 40, 80. Какую сумму даст ROWS BETWEEN 2 PRECEDING AND CURRENT ROW на последней строке?",
         "choices": [
-          "Две предыдущие строки, а не два дня",
-          "Два предыдущих месяца",
-          "Пропуск первых двух строк"
+          "140",
+          "120",
+          "150"
         ],
         "correct": 0,
-        "why": "ROWS считает строки отсортированной последовательности, не календарные интервалы."
+        "why": "К текущим 80 добавляем две предыдущие суммы 40 и 20. Первая строка уже за пределами рамки."
       },
       "tasks": [
         {
@@ -271,14 +271,14 @@ export const advancedAdditions=[
         {
           "id": "moving-2",
           "title": "Сумма двух заказов магазина",
-          "prompt": "Для каждого заказа рассчитай сумму его и предыдущего заказа того же магазина (если он есть). Верни order_id, store_id и last_two_total.",
+          "prompt": "Для каждого заказа сложи его сумму с суммой предыдущего заказа магазина по ordered_at, затем order_id по возрастанию. Для первого бери только его сумму. Верни order_id, store_id и last_two_total.",
           "sql": "SELECT order_id,store_id,SUM(amount) OVER(PARTITION BY store_id ORDER BY ordered_at,order_id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS last_two_total FROM orders;",
           "ordered": false
         },
         {
           "id": "moving-3",
           "title": "Средний чек последних двух покупок",
-          "prompt": "Для каждого заказа вычисли среднюю сумму этого заказа и предыдущего заказа того же клиента. Верни order_id, customer_id и two_order_avg.",
+          "prompt": "Для каждого заказа вычисли среднюю сумму этого и предыдущего заказа клиента. Иди по ordered_at, затем order_id по возрастанию. У первого среднее равно его сумме. Верни order_id, customer_id и two_order_avg.",
           "sql": "SELECT order_id,customer_id,AVG(amount) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS two_order_avg FROM orders;",
           "ordered": false
         }
@@ -330,19 +330,19 @@ export const advancedAdditions=[
         {
           "id": "first-2",
           "title": "Первый статус в истории",
-          "prompt": "Для каждого заказа покажи номер и статус самого раннего заказа его покупателя first_status.",
+          "prompt": "Для каждого заказа верни order_id и статус самого раннего заказа его покупателя first_status. При равном времени первым считай меньший order_id.",
           "sql": "SELECT order_id,FIRST_VALUE(status) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id) AS first_status FROM orders;",
           "ordered": false
         },
         {
           "id": "first-3",
           "title": "Сумма последнего заказа клиента",
-          "prompt": "Для каждого заказа покажи номер, покупателя и сумму самого позднего заказа того же клиента last_amount, а не текущего. Учитывай всю историю группы.",
+          "prompt": "Верни order_id, customer_id и сумму последнего заказа покупателя last_amount напротив каждого его заказа. При равном времени последним считай больший order_id. Учитывай всю историю.",
           "sql": "SELECT order_id,customer_id,LAST_VALUE(amount) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS last_amount FROM orders;",
           "ordered": false
         }
       ],
-      "insight": "Первое и последнее событие определяется временем и дополнительным ключом, а не минимальным и максимальным значением метрики."
+      "insight": "В истории из сумм 100, 400 и 200 последнее значение равно 200, максимальное равно 400. Для LAST_VALUE важны и порядок, и правая граница рамки."
     },
     "guide": {
       "requires": [

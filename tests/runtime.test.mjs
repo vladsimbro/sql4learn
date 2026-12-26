@@ -67,6 +67,8 @@ test('PostgreSQL cursor limits refuse truncated answers, preserve order/NULL/dup
   await database.exec('CREATE TABLE test_data(n integer); INSERT INTO test_data VALUES (2),(NULL),(2),(1)');
   const ordered=await queryReadOnly(bounded,'SELECT n FROM test_data ORDER BY n NULLS FIRST');
   assert.deepEqual(ordered.rows,[{n:null},{n:1},{n:2},{n:2}]);
+  const civil=await queryReadOnly(bounded,"SELECT DATE '2026-04-05' AS day,TIMESTAMP '2026-04-05 00:00:00.123456' AS midnight");
+  assert.deepEqual(civil.rows,[{day:'2026-04-05',midnight:'2026-04-05 00:00:00.123456'}]);
   assert.equal(ordered.fields[0].dataTypeID,23);
   await assert.rejects(queryReadOnly(bounded,'SELECT generate_series(1,1001) AS n'),/больше 1000 строк/);
   await assert.rejects(queryReadOnly(bounded,"SELECT repeat('x',1000001) AS n"),/слишком большой/);
