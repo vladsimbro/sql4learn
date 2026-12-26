@@ -1,21 +1,22 @@
 import {modules,lessons,tasks,lessonById,taskById,moduleById} from './content.js';
 import {assessments,assessmentTaskById,assessmentById} from './assessments.js';
+import {examSchemas} from './checkpoints.js';
 import {SUPPORT_SCHEMA} from './project-data.js';
 import {INVENTORY_SCHEMA} from './inventory-data.js';
 import {independentProjectById,independentProjectTaskById} from './portfolio.js';
 import {reviewSkills,reviewSkillById,reviewStatus,reviewTask,advanceReview} from './review-bank.js';
 import {clinicTaskById} from './clinic.js';
 import {xrayById,xrayScenarios} from './xray.js';
-import {loadProgress,storeProgress,exportProgress,importProgress,progressStorageStatus} from './progress.js';
+import {recordActivity,BACKUP_LIMIT,loadProgress,storeProgress,exportProgress,importProgress,progressStorageStatus} from './progress.js';
 import {SqlRuntime,queryReadOnly,gradeSQL} from './sql-client.js';
-import {renderPage,renderFeedback,renderQueryTable} from './views.js';
+import {taskHistory,renderPage,renderFeedback,renderQueryTable} from './views.js';
 
 const $=(selector,root=document)=>root.querySelector(selector);
 const state={
   progress:loadProgress(),engineReady:false,engineError:'',db:null,secondaryDB:null,secondaryPromise:null,
   schema:'orders',filter:'all',activeTaskId:null,result:null,exampleResult:null,previewTable:null,recallFeedback:null,route:null,xrayScenario:'join-fanout',xrayStep:0,xrayResult:null,
   playground:(()=>{try{return localStorage.getItem('sql4learn-playground-v1')||"SELECT status,COUNT(*) AS orders_count\nFROM orders\nGROUP BY status;";}catch{return "SELECT * FROM orders;"}})(),
-  attempts:{},loading:false
+  loading:false
 };
 function toast(text){
   const box=$('#toast');if(!box)return;
@@ -57,7 +58,7 @@ function activeTask(route){
  }
  else if(route.page==='exam'){
   const exam=assessmentById[route.id];
-  if(exam&&!exam.tasks.some(task=>task.id===state.activeTaskId))state.activeTaskId=exam.tasks[0]?.id||null;
+  if(exam&&!exam.tasks.some(task=>task.id===state.activeTaskId))state.activeTaskId=exam.tasks.find(t=>!state.progress.completed.includes(t.id))?.id||exam.tasks[0]?.id||null;
  }
 }
 function updateNav(route,title){
@@ -127,19 +128,26 @@ async function initDatabase(){
 function getTask(id){return taskById[id]||assessmentTaskById[id]||clinicTaskById[id]||independentProjectTaskById[id]||(reviewSkillById[id]&&reviewStatus(state.progress,reviewSkillById[id]).due?reviewTask(state.progress,reviewSkillById[id]):null);}
 function getEditorText(){return $('#sql-editor')?.value||'';}
 function currentTaskID(){return state.route?.page==='playground'?'playground':state.activeTaskId;}
+function updateHistory(){
+ const history=$('#task-history');
+ if(history)history.innerHTML=taskHistory(state,currentTaskID());
+}
 function updateResults(){
+ updateHistory();
  const feedback=$('#task-feedback'),output=$('#task-result');
  if(feedback)feedback.innerHTML=renderFeedback(state.result||{});
  if(output)output.innerHTML=state.result?.query?renderQueryTable(state.result.query):'';
 }
 async function previewSchemaTable(tableName){
+ const route=location.hash;
+ const exam=state.route?.page==='exam'?assessmentById[state.route.id]:null;
  const project=state.route?.page==='project'?independentProjectById[state.route.id]:null;
- const schema=project?.schemaPrefix==='support.'?SUPPORT_SCHEMA:project?.schemaPrefix==='inventory.'?INVENTORY_SCHEMA:null;
+ const schema=project?.schemaPrefix==='support.'?SUPPORT_SCHEMA:project?.schemaPrefix==='inventory.'?INVENTORY_SCHEMA:examSchemas[exam?.schemaPrefix];
  if(!schema||!Object.hasOwn(schema,tableName))return;
  if(!state.engineReady||!state.db){toast('PostgreSQL ещё запускается.');return;}
  try{
   const query=await queryReadOnly(state.db,'SELECT * FROM '+tableName+' LIMIT 8');
-  if(state.route?.page!=='project')return;
+  if(location.hash!==route)return;
   state.previewTable={name:tableName,query};
   render({keepScroll:true});
  }catch(error){toast('Ошибка исследования данных: '+String(error.message||error).slice(0,160));}
@@ -185,6 +193,7 @@ async function runQuery(mode,id){
  if(state.loading||!state.engineReady||!state.db){toast('PostgreSQL ещё запускается.');return;}
  if(id!==currentTaskID()){toast('Открой нужное задание.');return;}
  if(mode==='check'&&id==='playground')mode='run';
+ if(state.result?.loading)return;
  const sql=getEditorText().trim();
  if(!sql){toast('SQL-редактор пуст.');return;}
  const request=state.queryRequest=(state.queryRequest||0)+1,routeAtStart=location.hash;
@@ -197,7 +206,8 @@ async function runQuery(mode,id){
     if(!state.secondaryPromise)throw new Error('Контрольная база пока не готова.');
     const alt=await state.secondaryPromise;
     const grade=await gradeSQL(task,sql,state.db,alt);
-    state.attempts[id]=(state.attempts[id]||0)+1;
+    if(!isCurrent())return;
+    recordActivity(state.progress,id,grade.ok?'success':grade.case==='alternate'?'alternate':grade.primary.type);
     if(grade.ok){
       if(reviewSkillById[id]){
         state.progress.review[id]=advanceReview(state.progress.review[id],true);
@@ -225,20 +235,30 @@ async function runQuery(mode,id){
       progressSave();
       state.recallFeedback={ok:false,message:'Ответ не совпал с эталоном. Навык вернулся к первому интервалу — исправь запрос и попробуй ещё раз.'};
       render({keepScroll:true});
-    }
+    }else progressSave();
   }else{
     const query=await queryReadOnly(state.db,sql);
     if(!isCurrent())return;
     state.result={taskId:id,query,message:'Запрос выполнен. Для зачёта нажми «Проверить SQL»: система сравнит результат ещё и с изменёнными данными.'};
   }
  }catch(error){
-  if(isCurrent())state.result={taskId:id,error:String(error.message||error)};
+  if(isCurrent()){
+    if(mode==='check'&&(/^[0-9A-Z]{5}$/.test(error.code)||error.code==='SQL_INPUT')){
+      recordActivity(state.progress,id,'sql');progressSave();
+    }
+    state.result={taskId:id,error:String(error.message||error),code:error.code};
+  }
  }finally{
   if(button)button.disabled=false;
   if(isCurrent())updateResults();
  }
 }
+function recordHint(id){
+ recordActivity(state.progress,id,'hint');
+ progressSave();updateHistory();
+}
 function showHint(task){
+ recordHint(task.id);
  const l=task?.lessonId?lessonById[task.lessonId]:null;
  const text=l?.insight||'Определи зерно итоговой таблицы, затем проверь условия, JOIN и порядок вычислений.';
  toast(text.slice(0,300));
@@ -249,6 +269,13 @@ function showSolution(task){
  updateResults();
 }
 function onClick(event){
+ const resume=event.target.closest('a[data-resume]');
+ if(resume){state.activeTaskId=resume.dataset.resume;return;}
+ const next=event.target.closest('a[href^="#/lesson/"]');
+ if(next&&state.route?.page==='home'){
+  const lesson=lessonById[next.hash.split('/').at(-1)];
+  state.activeTaskId=lesson?.tasks.find(t=>!state.progress.completed.includes(t.id))?.id;
+ }
  const button=event.target.closest('button,[data-schema],[data-task-tab],[data-exam-tab],[data-project-task],[data-recall-skill],[data-filter],[data-scroll],[data-xray-scenario],[data-xray-step]');
  if(!button)return;
  if(button.id==='menu-toggle'){toggleMenu();return;}
@@ -263,15 +290,24 @@ function onClick(event){
  if(button.dataset.recallSkill){
   const skill=reviewSkillById[button.dataset.recallSkill];
   if(state.route?.page==='recall'&&skill&&reviewStatus(state.progress,skill).due){
+    state.queryRequest=(state.queryRequest||0)+1;
     state.activeTaskId=skill.id;state.result=null;state.recallFeedback=null;
     render({keepScroll:true});document.getElementById('task-editor')?.scrollIntoView({block:'start'});
   }
   return;
  }
- if(button.dataset.scroll){document.getElementById(button.dataset.scroll)?.scrollIntoView({behavior:'smooth',block:'start'});return;}
- if(button.dataset.taskTab||button.dataset.examTab||button.dataset.projectTask){
-  state.activeTaskId=button.dataset.taskTab||button.dataset.examTab||button.dataset.projectTask;state.result=null;
-  render({keepScroll:true});document.getElementById('task-editor')?.scrollIntoView({block:'start'});return;
+ if(button.dataset.scroll){
+  const target=document.getElementById(button.dataset.scroll);
+  target?.scrollIntoView({behavior:'smooth',block:'start'});
+  if(button.dataset.scroll==='lesson-quiz')target?.querySelector('button')?.focus({preventScroll:true});
+  return;
+ }
+ if(button.dataset.taskTab||button.dataset.examTab||button.dataset.projectTask||button.dataset.continueTask){
+  state.queryRequest=(state.queryRequest||0)+1;
+  state.activeTaskId=button.dataset.taskTab||button.dataset.examTab||button.dataset.projectTask||button.dataset.continueTask;state.result=null;
+  render({keepScroll:true});document.getElementById('task-editor')?.scrollIntoView({block:'start'});
+  if(button.dataset.continueTask)$('#sql-editor')?.focus({preventScroll:true});
+  return;
  }
  if(button.dataset.quiz!==undefined){
   const l=lessonById[button.dataset.lesson];
@@ -306,6 +342,10 @@ function onInput(event){
   return;
  }
  if(event.target?.id!=='sql-editor')return;
+ if(state.result){
+  state.queryRequest=(state.queryRequest||0)+1;state.result=null;updateResults();
+  for(const button of document.querySelectorAll('[data-action="check"],[data-action="run"]'))button.disabled=!state.engineReady;
+ }
  const key=event.target.dataset.draft;
  if(key==='playground'){state.playground=event.target.value;try{localStorage.setItem('sql4learn-playground-v1',state.playground);}catch{}}
  else if(getTask(key)){state.progress.drafts[key]=event.target.value;progressSave();}
@@ -330,15 +370,21 @@ async function importFile(event){
  const file=event.target.files?.[0];event.target.value='';
  if(!file)return;
  try{
-  if(file.size>1024*1024)throw new Error('Резервная копия больше 1 МБ.');
+  if(file.size>BACKUP_LIMIT)throw new Error('Резервная копия больше 24 МБ.');
   const next=importProgress(await file.text());
   if(!window.confirm('Заменить текущие результаты и черновики данными из выбранного файла?'))return;
-  state.progress=storeProgress(next);render({keepScroll:true});toast('Прогресс успешно восстановлен.');
+  state.queryRequest=(state.queryRequest||0)+1;state.result=null;state.activeTaskId=null;state.recallFeedback=null;
+  state.progress=storeProgress(next,{restore:true});render({keepScroll:true});
+  toast(progressStorageStatus()?'Копия открыта. Проверь предупреждение о сохранении.':'Прогресс успешно восстановлен.');
  }catch(error){toast('Импорт не выполнен: '+error.message);}
 }
 function bind(){
  document.querySelector('.skip-link')?.addEventListener('click',event=>{event.preventDefault();$('#app').focus();$('#app').scrollIntoView({block:'start'});});
  document.addEventListener('click',onClick);
+ document.addEventListener('toggle',event=>{
+  if(event.target.matches?.('.lesson-hints details[open]')&&event.target.isConnected)
+    recordHint(currentTaskID());
+ },true);
  document.addEventListener('input',onInput);
  document.addEventListener('keydown',event=>{
   if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&document.activeElement?.id==='sql-editor'){

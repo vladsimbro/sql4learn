@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {checkpoints} from '../src/checkpoints.js';
 import {independentProjectTaskById} from '../src/portfolio.js';
 
 const base=process.env.BASE_URL||'http://127.0.0.1:4173/';
@@ -41,6 +42,27 @@ try{
  await page.reload({waitUntil:'domcontentloaded'});
  await page.locator('#engine-status.ready').waitFor({state:'visible',timeout:120000});
  assert.equal(await page.locator('#sql-editor').inputValue(),'SELECT 12 * 8 AS total;','SQL draft persists after reload');
+ const history=(await localProgress()).activity['start-1'];
+ assert.equal(history.firstPass,'assisted');
+ assert.equal(history.hints,1);
+ assert.equal(history.checks,1);
+ await page.locator('[data-continue-task="start-2"]').click();
+ await page.locator('#sql-editor').fill('SELECT missing AS hours');
+ await page.locator('[data-action="check"]').click();
+ await page.locator('#task-feedback .error').waitFor();
+ assert.match(await page.locator('#task-feedback').innerText(),/название поля/);
+ await page.locator('#sql-editor').fill('SELECT 17-9 AS hours');
+ await page.locator('[data-action="run"]').click();
+ await page.locator('#task-result td').first().waitFor();
+ assert.equal((await localProgress()).activity['start-2'].checks,1,'Run does not count as a submitted attempt');
+ await page.locator('[data-action="check"]').click();
+ await page.locator('#task-feedback .success').waitFor();
+ assert.equal((await localProgress()).activity['start-2'].firstPass,'solo');
+ await clickHash('#/home');
+ await page.locator('.next-lesson a').click();
+ await page.locator('#sql-editor[data-draft="start-3"]').waitFor();
+ await clickHash('#/review');
+ assert.match(await page.locator('.evidence-totals').innerText(),/1\s+Без подсказок/);
  await clickHash('#/recall');
  await page.locator('.recall-item.due').first().waitFor({state:'visible'});
  assert.equal(await page.locator('[data-action="hint"]').count(),0,'Retrieval challenges must not reveal hints');
@@ -134,6 +156,21 @@ try{
  assert.match(await page.locator('.schema-menu').textContent(),/app_users/);
  await clickHash('#/exam/checkpoint-product');
  assert.equal(await page.locator('[data-exam-tab]').count(),3);
+ for(const exam of checkpoints){
+  await clickHash('#/exam/'+exam.id);
+  assert.equal(await page.locator('.lesson-hints,[data-action="hint"],[data-action="solution"]').count(),0);
+  assert.ok((await page.locator('.schema-menu').innerText()).includes(exam.schemaPrefix));
+  await page.locator('[data-action="preview-schema"]').click();
+  await page.locator('.workspace-right .result-box tbody tr').first().waitFor();
+  for(const [index,task] of exam.tasks.entries()){
+   if(index)await page.locator('[data-continue-task="'+task.id+'"]').click();
+   await page.locator('#sql-editor[data-draft="'+task.id+'"]').fill(task.sql);
+   await page.locator('[data-action="check"]').click();
+   await page.locator('#task-feedback .success').waitFor();
+   assert.ok((await localProgress()).completed.includes(task.id));
+  }
+  assert.match(await page.locator('.workspace-main').innerText(),/Работа сдана/);
+ }
  await clickHash('#/projects');
  assert.equal(await page.locator('.project-hero').count(),2,'Two learning-case collections must remain available');
  assert.equal(await page.locator('.independent-project-highlight').count(),2,'Two different independent investigations must appear as portfolio cards');
@@ -244,6 +281,10 @@ try{
  await page.locator('#sidebar [data-page="course"]').click();
  await page.locator('.module-card').first().waitFor();
  assert.equal(await page.locator('.module-card').count(),9);
+ for(const hash of ['#/home','#/review','#/exam/foundation']){
+  await clickHash(hash);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Mobile overflow on '+hash);
+ }
  // Migrated progress should preserve an old mastered lesson even after its practice expands.
  await page.evaluate(()=>localStorage.setItem('sql4learn-progress-v1',JSON.stringify({version:1,completed:['start-4','start-5'],quiz:{'explore-data':1}})));
  await page.reload({waitUntil:'domcontentloaded'});

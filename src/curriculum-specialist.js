@@ -27,9 +27,9 @@ export const specialistAdditions=[
       "tasks": [
         {
           "id": "strings-agg-1",
-          "title": "Каталог магазинов по городам",
-          "prompt": "Для каждого города составь строку названий всех его магазинов, разделённых запятой и пробелом, по алфавиту. Верни city и store_list.",
-          "sql": "SELECT city,STRING_AGG(store_name,', ' ORDER BY store_name) AS store_list FROM stores GROUP BY city;",
+          "title": "Дежурные по городам",
+          "prompt": "Для каждого города из справочника курьеров верни city и имена курьеров по алфавиту в одном поле team через разделитель « / » с пробелами. Сохрани однофамильцев и тёзок.",
+          "sql": "SELECT city,STRING_AGG(courier_name,' / ' ORDER BY courier_name) AS team FROM couriers GROUP BY city;",
           "ordered": false
         },
         {
@@ -42,8 +42,8 @@ export const specialistAdditions=[
         {
           "id": "strings-agg-3",
           "title": "Справочник встречавшихся статусов",
-          "prompt": "Перечисли все различные статусы заказов в одной строке, по алфавиту, через запятую и пробел. Назови её statuses.",
-          "sql": "SELECT STRING_AGG(DISTINCT status,', ' ORDER BY status) AS statuses FROM orders;",
+          "prompt": "По каждому магазину с заказами покажи store_id и список разных статусов его заказов statuses по алфавиту через запятую и пробел.",
+          "sql": "SELECT store_id,STRING_AGG(DISTINCT status,', ' ORDER BY status) AS statuses FROM orders GROUP BY store_id;",
           "ordered": false
         }
       ],
@@ -87,9 +87,9 @@ export const specialistAdditions=[
       "tasks": [
         {
           "id": "corr-1",
-          "title": "Число заказов каждого клиента",
-          "prompt": "Подготовь полный список клиентов с количеством их заказов, включая клиентов без заказов. Получи одну строку на клиента с customer_id и orders_count.",
-          "sql": "SELECT c.customer_id,(SELECT COUNT(*) FROM orders o WHERE o.customer_id=c.customer_id) AS orders_count FROM customers c;",
+          "title": "Стоимость отмен",
+          "prompt": "Для каждого клиента покажи customer_id и сумму его отменённых заказов cancelled_amount. При отсутствии отмен оставь NULL.",
+          "sql": "SELECT c.customer_id,(SELECT SUM(o.amount) FROM orders o WHERE o.customer_id=c.customer_id AND o.status='cancelled') AS cancelled_amount FROM customers c;",
           "ordered": false
         },
         {
@@ -207,9 +207,9 @@ export const specialistAdditions=[
       "tasks": [
         {
           "id": "median-1",
-          "title": "Типичный чек компании",
-          "prompt": "Вычисли медианную стоимость заказа по всем статусам. Назови median_amount.",
-          "sql": "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY amount) AS median_amount FROM orders;",
+          "title": "Медиана по статусам",
+          "prompt": "Для каждого статуса заказа верни status и непрерывную медиану суммы median_amount. Между двумя центральными значениями возьми среднее.",
+          "sql": "SELECT status,PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY amount) AS median_amount FROM orders GROUP BY status;",
           "ordered": false
         },
         {
@@ -267,9 +267,9 @@ export const specialistAdditions=[
       "tasks": [
         {
           "id": "rollup-1",
-          "title": "Детали и итоги по магазинам",
-          "prompt": "Подготовь количество заказов по сочетаниям магазина и статуса, добавив строки итогов по магазину и общий итог компании. Покажи store_id, status и orders_count.",
-          "sql": "SELECT store_id,status,COUNT(*) AS orders_count FROM orders GROUP BY ROLLUP(store_id,status);",
+          "title": "Итоги по статусам",
+          "prompt": "Верни status, store_id и сумму amount_total для каждой пары статуса и магазина, итоги по каждому статусу и общий итог. Для свёрнутых полей используй NULL.",
+          "sql": "SELECT status,store_id,SUM(amount) AS amount_total FROM orders GROUP BY ROLLUP(status,store_id);",
           "ordered": false
         },
         {

@@ -26,6 +26,23 @@ export function ensureSelect(sql){
   // The PostgreSQL read-only transaction is the final guard for data-changing CTEs.
   return statements[0];
 }
+// Compare by PostgreSQL type family, even when there are no rows or only NULLs.
+// Keep exact decimals as strings. Never round a NUMERIC through a JS double.
+function family(oid){
+ if([20,21,23,700,701,1700].includes(oid))return 'число';
+ if([25,1042,1043].includes(oid))return 'текст';
+ return ({16:'логическое',1082:'дата',1114:'timestamp',1184:'timestamptz'})[oid]??('OID '+oid);
+}
+function decimal(value){
+ const raw=String(value);
+ const parts=/^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(raw);
+ if(!parts)return raw;
+ const [,sign,whole,fraction='',power='0']=parts;
+ const digits=(whole+fraction).replace(/^0+/,'');
+ if(!digits)return '0';
+ const significant=digits.replace(/0+$/,'');
+ return sign+significant+'e'+(Number(power)-fraction.length+digits.length-significant.length);
+}
 const canonical=value=>{
   if(value===null)return ['null'];
   if(value instanceof Date)return ['date',value.toISOString()];
@@ -58,11 +75,16 @@ export function compareResults(actual,expected,ordered=false){
  if(a.columns.length!==e.columns.length||actualColumns.size!==a.columns.length||JSON.stringify([...a.columns].sort())!==JSON.stringify([...e.columns].sort()))
    return {ok:false,type:'columns',message:'Состав или названия столбцов отличаются от ожидаемых. Проверь SELECT и псевдонимы.',
      details:{kind:'columns',missing:e.columns.filter(column=>!actualColumns.has(column)),extra:a.columns.filter(column=>!expectedColumns.has(column))}};
+ const types=new Map(actual.fields.map(field=>[field.name,family(field.dataTypeID)]));
+ for(const field of expected.fields){
+   const wanted=family(field.dataTypeID),received=types.get(field.name);
+   if(received!==wanted)return {ok:false,type:'types',message:'Столбец «'+field.name+'» имеет тип «'+received+'». Ожидается «'+wanted+'». Проверь выражение и приведение типа.'};
+ }
  if(a.rows.length!==e.rows.length)
    return {ok:false,type:'rows',message:'Количество строк отличается: получено '+a.rows.length+', ожидалось '+e.rows.length+'. Проверь фильтрацию, JOIN и зерно результата.',
      details:{kind:'rows',actual:a.rows.length,expected:e.rows.length}};
  const columns=[...e.columns].sort();
- const signature=rows=>rows.map(row=>JSON.stringify(columns.map(col=>canonical(row[col]))));
+ const signature=rows=>rows.map(row=>JSON.stringify(columns.map(col=>types.get(col)==='число'&&row[col]!==null?['decimal',decimal(row[col])]:canonical(row[col]))));
  const actualSignatures=signature(a.rows),expectedSignatures=signature(e.rows);
  const left=ordered?actualSignatures:actualSignatures.slice().sort(),right=ordered?expectedSignatures:expectedSignatures.slice().sort();
  if(JSON.stringify(left)!==JSON.stringify(right)){

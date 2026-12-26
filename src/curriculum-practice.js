@@ -64,9 +64,9 @@ export const supplementaryLessonPractice=[
     "lessonId": "anti",
     "task": {
       "id": "route-extra-07",
-      "title": "Курьеры без доставок",
-      "prompt": "Найди курьеров, которым ещё не досталась ни одна завершённая доставка. Даже если у курьера были отменённые заказы, он должен остаться в списке. Покажи courier_id.",
-      "sql": "SELECT c.courier_id FROM couriers c LEFT JOIN orders o ON o.courier_id=c.courier_id AND o.status='delivered' WHERE o.order_id IS NULL;",
+      "title": "Курьеры без крупных доставок",
+      "prompt": "Верни courier_id и courier_name курьеров, которые не доставили ни одного заказа на сумму от 1500 включительно. Учитывай и курьеров без заказов.",
+      "sql": "SELECT c.courier_id,c.courier_name FROM couriers c LEFT JOIN orders o ON o.courier_id=c.courier_id AND o.status='delivered' AND o.amount>=1500 WHERE o.order_id IS NULL;",
       "ordered": false
     }
   },
@@ -94,9 +94,9 @@ export const supplementaryLessonPractice=[
     "lessonId": "exists",
     "task": {
       "id": "route-extra-10",
-      "title": "Магазины с отменами",
-      "prompt": "Найди магазины, в которых был хотя бы один отменённый заказ, но покажи каждый магазин только один раз. Выведи store_id.",
-      "sql": "SELECT s.store_id FROM stores s WHERE EXISTS(SELECT 1 FROM orders o WHERE o.store_id=s.store_id AND o.status='cancelled');",
+      "title": "Крупные отмены",
+      "prompt": "Выведи store_id и store_name магазинов с хотя бы одной отменой на сумму от 500 включительно. Каждый магазин покажи один раз.",
+      "sql": "SELECT s.store_id,s.store_name FROM stores s WHERE EXISTS(SELECT 1 FROM orders o WHERE o.store_id=s.store_id AND o.status='cancelled' AND o.amount>=500);",
       "ordered": false
     }
   },

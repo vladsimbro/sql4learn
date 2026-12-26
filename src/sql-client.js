@@ -33,7 +33,8 @@ export class SqlRuntime{
  }
  validate(sql){
   if(typeof sql!=='string'||sql.length>this.limits.sqlCharacters)throw new Error('Запрос слишком большой: максимум '+this.limits.sqlCharacters+' символов.');
-  return ensureSelect(sql);
+  try{return ensureSelect(sql);}
+  catch(error){error.code='SQL_INPUT';throw error;}
  }
  query(sql){
   let safe;try{safe=this.validate(sql);}catch(error){return Promise.reject(error);}

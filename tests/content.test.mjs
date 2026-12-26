@@ -20,13 +20,13 @@ test('Only real finished lessons are offered, with unique skill and task IDs',()
  assert.equal(modules.length,9);
  assert.equal(lessons.length,63);
  assert.equal(tasks.length,190);
- assert.equal(assessments.length,6);
+ assert.equal(assessments.length,9);
  for(const id of ['text-normalize','text-extract','type-cast','numeric-expr','safe-ratios','keys-relations','cross-join','self-join','set-union','set-compare','not-exists-null','window-lead','window-moving','window-first-last','string-agg','correlated-scalar','window-ntile','stat-median','rollup-totals'])assert.ok(lessonById[id],'Missing core SQL subject: '+id);
  assert.ok(lessons.findIndex(l=>l.id==='keys-relations')<lessons.findIndex(l=>l.id==='inner'),'Teach PK/FK before JOIN');
  assert.ok(lessons.findIndex(l=>l.id==='type-cast')<lessons.findIndex(l=>l.id==='date-types'),'Teach type conversion before date casts');
  assert.ok(lessons.findIndex(l=>l.id==='set-union')<lessons.findIndex(l=>l.id==='subquery'),'Teach set operations before correlated subqueries');
- assert.equal(assessmentTasks.length,14);
- assert.deepEqual(assessments.map(a=>a.after),['filter','joins','dates','windows','audit','product'],'Cumulative exams must match the taught curriculum sequence');
+ assert.equal(assessmentTasks.length,27);
+ assert.deepEqual(assessments.map(a=>a.after),['filter','filter','joins','joins','dates','windows','audit','product','product'],'Cumulative exams must match the taught curriculum sequence');
  assert.equal(clinicTasks.length,13);
  assert.equal(xrayScenarios.length,8);
  assert.equal(xrayScenarios.flatMap(x=>x.steps).length,33);
@@ -222,25 +222,43 @@ test('Every SQL answer executes on original and adversarial PostgreSQL fixtures'
   const events=await base.query('SELECT COUNT(*) AS n FROM order_events');
   const altEvents=await alt.query('SELECT COUNT(*) AS n FROM order_events');
   assert.equal(Number(events.rows[0].n),38,'The original data must have a meaningful order history');
-  assert.equal(Number(altEvents.rows[0].n),46,'The changed data must contain extra history events');
+  assert.equal(Number(altEvents.rows[0].n),49,'The changed data must contain extra history events');
   const cross=await base.query('SELECT COUNT(*) AS n FROM orders o JOIN order_items i ON i.order_id=o.order_id JOIN order_events e ON e.order_id=o.order_id WHERE o.order_id=1001');
   assert.equal(Number(cross.rows[0].n),4,'Two independent one-to-many joins must demonstrate 2×2 fanout');
   const duplicate=await base.query("SELECT COUNT(*) AS n FROM order_events WHERE order_id=1004 AND event_type='assigned'");
   assert.equal(Number(duplicate.rows[0].n),2,'The base fixture must contain a meaningful potential duplicate');
   const withoutHistory=await base.query('SELECT COUNT(*) AS n FROM order_events WHERE order_id=1014');
   assert.equal(Number(withoutHistory.rows[0].n),0,'The base fixture must include missing event history');
+  const examples=[];
   for(const lesson of lessons){
     const observed=await queryReadOnly(base,lesson.example);
     assert.ok(observed.fields.length>0,lesson.id+' example must execute in actual PostgreSQL');
     const other=await queryReadOnly(alt,lesson.example);
+    examples.push({id:lesson.id,observed,other});
     assert.ok(other.fields.length>0,lesson.id+' example must also execute on alternate data');
   }
+  const checkedReports=[];
   for(const task of all){
     const original=await queryReadOnly(base,task.sql);
     const variant=await queryReadOnly(alt,task.sql);
     assert.ok(original.fields.length>0,task.id+' returns no columns');
     assert.ok(original.rows.length>0,task.id+' unexpectedly empty on original dataset');
     assert.ok(variant.rows.length>0,task.id+' unexpectedly empty on test dataset');
+    if(task.lessonId||task.assessmentId){
+      // Only constant expressions and a fixed calendar are data independent.
+      if(!['start-1','start-2','start-3','date-13'].includes(task.id))
+        assert.equal(compareResults(original,variant,task.ordered).ok,false,task.id+' needs a counterexample on alternate data');
+      for(const previous of checkedReports){
+        const ordered=task.ordered&&previous.task.ordered;
+        if(!compareResults(previous.original,original,ordered).ok)continue;
+        assert.equal(compareResults(previous.variant,variant,ordered).ok,false,task.id+' duplicates '+previous.task.id);
+      }
+      checkedReports.push({task,original,variant});
+      for(const example of examples){
+        if(!compareResults(example.observed,original,task.ordered).ok)continue;
+        assert.equal(compareResults(example.other,variant,task.ordered).ok,false,task.id+' solved by copying '+example.id);
+      }
+    }
     const checked=await gradeSQL(task,task.sql,base,alt);
     assert.equal(checked.ok,true,task.id);
   }
