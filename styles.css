@@ -166,3 +166,12 @@
 .storage-warning{margin:16px 24px 0;padding:16px 20px;border:1px solid var(--red);border-radius:12px;background:var(--paper);color:var(--ink);line-height:1.7}
 .storage-warning[hidden]{display:none}
 .storage-warning p{margin:0 0 10px}
+
+.evidence{margin-bottom:17px}
+.evidence-totals{display:flex;flex-wrap:wrap;gap:12px 30px;margin:18px 0}
+.evidence-totals strong{font-size:1.55rem;margin-right:5px;color:var(--blue)}
+.evidence summary{cursor:pointer;font-weight:700;margin:14px 0}
+.evidence .between{gap:12px;flex-wrap:wrap;padding:6px 0}
+.evidence details a,.stat small a{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.evidence small{white-space:nowrap}
+#task-history p{margin:0 0 12px;line-height:1.6}

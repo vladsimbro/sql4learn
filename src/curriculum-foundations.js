@@ -28,9 +28,9 @@ export const foundationAdditions=[
       "tasks": [
         {
           "id": "text-1",
-          "title": "Имена для поиска",
-          "prompt": "Система поиска клиентов должна получать имена без пробелов по краям и в нижнем регистре. Верни номер клиента и подготовленное имя normalized_name.",
-          "sql": "SELECT customer_id,LOWER(TRIM(customer_name)) AS normalized_name FROM customers;",
+          "title": "Поиск товаров",
+          "prompt": "Верни item_id и название товара без пробелов по краям в нижнем регистре под именем search_key. Оставь каждую позицию.",
+          "sql": "SELECT item_id,LOWER(TRIM(product_name)) AS search_key FROM order_items;",
           "ordered": false
         },
         {
@@ -87,9 +87,9 @@ export const foundationAdditions=[
       "tasks": [
         {
           "id": "text-4",
-          "title": "Короткие товарные метки",
-          "prompt": "Для компактной ведомости выведи номер товарной позиции и первые три символа названия товара как short_name.",
-          "sql": "SELECT item_id,LEFT(product_name,3) AS short_name FROM order_items;",
+          "title": "Метки магазинов",
+          "prompt": "Для каждого магазина верни store_id и первые четыре символа названия в столбце label.",
+          "sql": "SELECT store_id,LEFT(store_name,4) AS label FROM stores;",
           "ordered": false
         },
         {
@@ -146,9 +146,9 @@ export const foundationAdditions=[
       "tasks": [
         {
           "id": "types-1",
-          "title": "Экспорт для внешнего сервиса",
-          "prompt": "При выгрузке суммы заказов должны быть текстовыми значениями. Верни номер заказа и строку amount_text.",
-          "sql": "SELECT order_id,CAST(amount AS text) AS amount_text FROM orders;",
+          "title": "Коды магазинов",
+          "prompt": "Подготовь выгрузку справочника магазинов. Выведи store_id в виде текста с именем external_id и исходное store_name.",
+          "sql": "SELECT CAST(store_id AS text) AS external_id,store_name FROM stores;",
           "ordered": false
         },
         {
@@ -264,9 +264,9 @@ export const foundationAdditions=[
       "tasks": [
         {
           "id": "ratio-1",
-          "title": "Доля доставленных заказов",
-          "prompt": "Руководитель хочет процент доставленных заказов среди всех заказов, округлённый до двух знаков. Назови delivered_pct.",
-          "sql": "SELECT ROUND(100.0*COUNT(*) FILTER(WHERE status='delivered')/NULLIF(COUNT(*),0),2) AS delivered_pct FROM orders;",
+          "title": "Доля крупных чеков",
+          "prompt": "Какой процент всех заказов имеет сумму от 1200 включительно? Верни large_pct с округлением до двух знаков. При отсутствии заказов ожидается NULL.",
+          "sql": "SELECT ROUND(100.0*COUNT(*) FILTER(WHERE amount>=1200)/NULLIF(COUNT(*),0),2) AS large_pct FROM orders;",
           "ordered": false
         },
         {
@@ -382,9 +382,9 @@ export const foundationAdditions=[
       "tasks": [
         {
           "id": "cross-1",
-          "title": "Матрица назначений",
-          "prompt": "Сформируй все потенциальные пары магазинов и курьеров, независимо от города или текущих заказов. Выведи идентификаторы store_id и courier_id.",
-          "sql": "SELECT s.store_id,c.courier_id FROM stores s CROSS JOIN couriers c;",
+          "title": "План опросов",
+          "prompt": "Каждый клиент должен оценить каждый магазин независимо от города и заказов. Составь все возможные пары customer_id и store_id.",
+          "sql": "SELECT c.customer_id,s.store_id FROM customers c CROSS JOIN stores s;",
           "ordered": false
         },
         {
@@ -441,9 +441,9 @@ export const foundationAdditions=[
       "tasks": [
         {
           "id": "self-1",
-          "title": "Пары клиентов одного города",
-          "prompt": "Найди каждую неповторяющуюся пару разных клиентов из одного города. Назови их номера customer_a и customer_b, каждый набор клиентов должен встречаться один раз.",
-          "sql": "SELECT a.customer_id AS customer_a,b.customer_id AS customer_b FROM customers a JOIN customers b ON a.city=b.city AND a.customer_id<b.customer_id;",
+          "title": "Парные покупки",
+          "prompt": "Найди пары разных заказов одного покупателя. Верни customer_id, меньший номер как first_id и больший как second_id. Каждую пару покажи один раз.",
+          "sql": "SELECT a.customer_id,a.order_id AS first_id,b.order_id AS second_id FROM orders a JOIN orders b ON a.customer_id=b.customer_id AND a.order_id<b.order_id;",
           "ordered": false
         },
         {

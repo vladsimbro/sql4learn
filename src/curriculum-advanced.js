@@ -27,9 +27,9 @@ export const advancedAdditions=[
       "tasks": [
         {
           "id": "set-1",
-          "title": "Единая география",
-          "prompt": "Подготовь уникальный список всех городов, которые встречаются у клиентов или магазинов. Столбец назови city.",
-          "sql": "SELECT city FROM customers UNION SELECT city FROM stores;",
+          "title": "Список для оповещения",
+          "prompt": "Для московских покупателей и московских курьеров подготовь единый столбец person_name. Повторы имён убери независимо от роли.",
+          "sql": "SELECT customer_name AS person_name FROM customers WHERE city='Москва' UNION SELECT courier_name FROM couriers WHERE city='Москва';",
           "ordered": false
         },
         {
@@ -86,9 +86,9 @@ export const advancedAdditions=[
       "tasks": [
         {
           "id": "set-4",
-          "title": "Магазины со смешанной историей",
-          "prompt": "Найди номера магазинов, у которых есть и доставленные, и отменённые заказы. Верни store_id без повторов.",
-          "sql": "SELECT store_id FROM orders WHERE status='delivered' INTERSECT SELECT store_id FROM orders WHERE status='cancelled';",
+          "title": "Магазины с заказами в пути",
+          "prompt": "Найди store_id магазинов, где есть и доставленные заказы (delivered), и заказы в пути (in_transit). Каждый магазин покажи один раз.",
+          "sql": "SELECT store_id FROM orders WHERE status='delivered' INTERSECT SELECT store_id FROM orders WHERE status='in_transit';",
           "ordered": false
         },
         {
@@ -145,9 +145,9 @@ export const advancedAdditions=[
       "tasks": [
         {
           "id": "anti-1",
-          "title": "Курьеры без назначений",
-          "prompt": "Найди курьеров, которым ещё не назначили ни одного заказа. Выведи courier_id.",
-          "sql": "SELECT c.courier_id FROM couriers c WHERE NOT EXISTS(SELECT 1 FROM orders o WHERE o.courier_id=c.courier_id);",
+          "title": "Свободные курьеры",
+          "prompt": "Верни courier_id курьеров, которым не назначено ни одного заказа в пути (in_transit). Сохрани и тех, кто никогда не получал заказов.",
+          "sql": "SELECT c.courier_id FROM couriers c WHERE NOT EXISTS(SELECT 1 FROM orders o WHERE o.courier_id=c.courier_id AND o.status='in_transit');",
           "ordered": false
         },
         {
@@ -204,9 +204,9 @@ export const advancedAdditions=[
       "tasks": [
         {
           "id": "lead-1",
-          "title": "Следующая покупка",
-          "prompt": "Для каждого заказа покажи покупателя, номер заказа и время следующего заказа этого же покупателя next_order_at.",
-          "sql": "SELECT customer_id,order_id,LEAD(ordered_at) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id) AS next_order_at FROM orders;",
+          "title": "Следующий заказ магазина",
+          "prompt": "Для каждого заказа выведи store_id, order_id и номер следующего заказа того же магазина next_id. Иди по времени оформления, затем по номеру. Для последнего верни NULL.",
+          "sql": "SELECT store_id,order_id,LEAD(order_id) OVER(PARTITION BY store_id ORDER BY ordered_at,order_id) AS next_id FROM orders;",
           "ordered": false
         },
         {
@@ -263,9 +263,9 @@ export const advancedAdditions=[
       "tasks": [
         {
           "id": "moving-1",
-          "title": "Средний чек трёх заказов",
-          "prompt": "Для каждого заказа рассчитай среднюю сумму по этому и двум предыдущим заказам компании в хронологическом порядке. Назови last_three_avg.",
-          "sql": "SELECT order_id,AVG(amount) OVER(ORDER BY ordered_at,order_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS last_three_avg FROM orders;",
+          "title": "Скользящая сумма доставок",
+          "prompt": "Для каждой доставки верни order_id и сумму rolling_total по текущему и двум предыдущим доставленным заказам компании. Иди по ordered_at, затем order_id, в начале бери доступную часть.",
+          "sql": "SELECT order_id,SUM(amount) OVER(ORDER BY ordered_at,order_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS rolling_total FROM orders WHERE status='delivered';",
           "ordered": false
         },
         {
@@ -322,9 +322,9 @@ export const advancedAdditions=[
       "tasks": [
         {
           "id": "first-1",
-          "title": "Первая сумма клиента",
-          "prompt": "Для каждого заказа покажи его номер, идентификатор покупателя и сумму самого раннего заказа того же клиента first_amount.",
-          "sql": "SELECT order_id,customer_id,FIRST_VALUE(amount) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id) AS first_amount FROM orders;",
+          "title": "Открытие магазина",
+          "prompt": "По каждому заказу покажи order_id, store_id и номер самого раннего заказа этого магазина first_id. При одинаковом времени выбери меньший номер.",
+          "sql": "SELECT order_id,store_id,FIRST_VALUE(order_id) OVER(PARTITION BY store_id ORDER BY ordered_at,order_id) AS first_id FROM orders;",
           "ordered": false
         },
         {

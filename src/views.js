@@ -2,6 +2,7 @@ import {modules,lessons,tasks,lessonById,taskById,moduleById,upcomingModules,pro
 import {assessments,assessmentById} from './assessments.js';
 import {xrayScenarios,xrayById} from './xray.js';
 import {clinicTasks,clinicTaskById} from './clinic.js';
+import {examSchemas} from './checkpoints.js';
 import {SCHEMA} from './data.js';
 import {SUPPORT_SCHEMA} from './project-data.js';
 import {INVENTORY_SCHEMA} from './inventory-data.js';
@@ -23,25 +24,74 @@ const button=(label,href,primary=false)=>`<a class="btn ${primary?'primary':''}"
 const pill=(label,style='')=>`<span class="pill ${style}">${esc(label)}</span>`;
 const header=(eyebrow,title,description,action='')=>`<div class="page-header"><div><p class="section-eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1><p>${esc(description)}</p></div>${action}</div>`;
 
+const examsAfter=id=>assessments.filter(exam=>exam.after===id);
+const pendingExam=(state,id)=>examsAfter(id).find(exam=>exam.tasks.some(t=>!done(state,t.id)));
+export function nextStep(state){
+ for(const m of modules){
+  const lesson=m.lessons.find(l=>!lessonDone(state,l));
+  if(lesson){
+   const remaining=lesson.tasks.filter(t=>!done(state,t.id)).length;
+   return {title:lesson.title,lead:lesson.lead,tag:m.title,href:'#/lesson/'+lesson.id,
+    caption:remaining?'Осталось SQL-задач в уроке · '+remaining:'Ответь на вопрос по теории',action:'Открыть урок'};
+  }
+  const exam=pendingExam(state,m.id);
+  if(exam)return {title:exam.title,lead:exam.description,tag:'Контрольная',href:'#/exam/'+exam.id,
+   caption:'Осталось задач · '+exam.tasks.filter(t=>!done(state,t.id)).length,action:'К контрольной'};
+ }
+ const project=independentProjects.find(p=>p.tasks.some(t=>!done(state,t.id)));
+ if(project)return {title:'Переходи к проекту · '+project.title,lead:'Уроки и контрольные пройдены. Изучи схему, подготовь отчёты и запиши, какие решения можно принять по этим данным.',
+  tag:'Самостоятельная работа',href:'#/project/'+project.id,caption:'Отчёты на новой схеме',action:'Открыть проект'};
+ return {title:'Маршрут пройден',lead:'Ты решил задачи двух проектов. Сохрани копию прогресса и возвращайся к заданиям на повторение.',
+  tag:'Финиш',href:'#/review',caption:'Проверь, что пора повторить',action:'Мои навыки'};
+}
+const outcomeText={columns:'поля',types:'тип данных',rows:'число строк',values:'значения или порядок',sql:'ошибка SQL',alternate:'другие данные',success:'зачёт'};
+export function taskHistory(state,id){
+ const item=state.progress.activity[id];
+ if(!item&&!done(state,id))return '';
+ const last=item?.recent.at(-1);
+ const result=item?.firstPass==='solo'?'Первый зачёт без подсказок':item?.firstPass==='assisted'?'Первый зачёт с подсказкой':
+   done(state,id)?'Сохранён старый зачёт. Условие могло измениться.':'Пока без зачёта';
+ return `<p class="small muted">${result} · проверок ${item?.checks||0} · открытий подсказок ${item?.hints||0}${last?' · последняя проверка — '+outcomeText[last.outcome]:''}</p>`;
+}
+function progressPanel(state){
+ const {activity}=state.progress;
+ const passed=tasks.filter(t=>done(state,t.id));
+ const solo=passed.filter(t=>activity[t.id]?.firstPass==='solo').length;
+ const assisted=passed.filter(t=>activity[t.id]?.firstPass==='assisted').length;
+ const recent=[...tasks,...assessments.flatMap(a=>a.tasks.map(t=>({...t,assessmentId:a.id})))]
+  .flatMap(t=>(activity[t.id]?.recent||[]).map(event=>({...event,t}))).sort((a,b)=>b.at-a.at).slice(0,6);
+ const retry=recent.find(({t})=>!done(state,t.id));
+ const due=reviewSkills.filter(x=>reviewStatus(state.progress,x).due).length;
+ const link=t=>t.assessmentId?'#/exam/'+t.assessmentId:'#/task/'+t.id;
+ return `<section class="card panel evidence">
+  <p class="section-eyebrow">ПЕРВЫЙ ЗАЧЁТ · ПРАКТИКА</p>
+  <h2 class="panel-title">Как ты решаешь задачи</h2>
+  <div class="evidence-totals">${[[solo,'Без подсказок'],[assisted,'С подсказкой'],[passed.length-solo-assisted,'Нет истории']].map(([n,label])=>`<div><strong>${n}</strong> ${label}</div>`).join('')}</div>
+  <p class="small muted">Считаем открытия подсказок до первого зачёта. Исправлять запрос можно сколько угодно. У старых зачётов история неизвестна.</p>
+  ${recent.length?`<details><summary>Последние проверки уроков и контрольных</summary>${recent.map(({t,outcome,at})=>`<div class="between"><a data-resume="${t.id}" href="${link(t)}">${esc(t.title)}</a><small>${new Date(at).toLocaleDateString('ru-RU')} · ${outcomeText[outcome]}</small></div>`).join('')}</details>`:''}
+  <div class="between"><p>${retry?'Продолжи с задачи «'+esc(retry.t.title)+'».':due?'Навыков к повторению сегодня · '+due:'Новые повторения появятся после практики или по расписанию.'}</p>
+   ${retry?`<a class="btn" data-resume="${retry.t.id}" href="${link(retry.t)}">Исправить запрос</a>`:button('К маршруту','#/home')}</div>
+ </section>`;
+}
 export function renderHome(state){
  const completed=tasks.filter(task=>state.progress.completed.includes(task.id)).length;
  const mastered=lessons.filter(l=>lessonDone(state,l)).length;
- const start=lessons.find(l=>!lessonDone(state,l))||lessons[0];
- const module=moduleById[start.moduleId];
+ const start=nextStep(state);
+ const due=reviewSkills.filter(x=>reviewStatus(state.progress,x).due).length;
  return `<section class="hero">
   <div class="hero-inner"><p class="hero-eyebrow">ТВОЁ РАБОЧЕЕ ПРОСТРАНСТВО ДАННЫХ</p><h1>Меньше зубрёжки.<br><em>Больше реального SQL.</em></h1>
   <p>Осваивай SQL с нуля на базе службы доставки. Пиши запросы в настоящем PostgreSQL, проверяй разные сценарии и учись видеть ошибки в цифрах.</p>
-  ${button(completed?'Продолжить обучение':'Написать первый SQL',`#/lesson/${start.id}`,true)} ${button('Посмотреть маршрут','#/course',false)}
+  ${button(completed?'Продолжить обучение':'Написать первый SQL',start.href,true)} ${button('Посмотреть маршрут','#/course',false)}
   </div><div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="orbit o2"></div><div class="orb-node n1">SELECT<br>DATA</div><div class="orb-node n2">✔ SQL</div><div class="orb-node n3">GROUP BY<br>INSIGHTS</div></div></section>
   <div class="stat-grid">
-   <div class="card stat"><label>SQL-заданий выполнено</label><strong>${completed}<span class="muted">/${tasks.length}</span></strong><small>Реально проверены</small></div>
-   <div class="card stat"><label>Уроков освоено</label><strong>${mastered}<span class="muted">/${lessons.length}</span></strong><small>Теория + весь SQL</small></div>
-   <div class="card stat"><label>Учебных модулей</label><strong>${modules.length}</strong><small>С работающими заданиями</small></div>
-   <div class="card stat"><label>Рубежных экзаменов</label><strong>${assessments.filter(a=>a.tasks.every(t=>done(state,t.id))).length}<span class="muted">/${assessments.length}</span></strong><small>Независимые задачи</small></div>
+   <div class="card stat"><label>SQL-заданий выполнено</label><strong>${completed}<span class="muted">/${tasks.length}</span></strong><small>В учебном маршруте</small></div>
+   <div class="card stat"><label>Уроков пройдено</label><strong>${mastered}<span class="muted">/${lessons.length}</span></strong><small>Вопрос и задачи урока</small></div>
+   <div class="card stat"><label>Пора повторить</label><strong>${due}</strong><small><a href="#/recall">К практике по памяти →</a></small></div>
+   <div class="card stat"><label>Контрольных сдано</label><strong>${assessments.filter(a=>a.tasks.every(t=>done(state,t.id))).length}<span class="muted">/${assessments.length}</span></strong><small>Независимые задачи</small></div>
   </div>
-  <div class="dashboard-grid"><section class="card next-lesson"><div class="between"><p class="section-eyebrow">СЛЕДУЮЩИЙ ШАГ</p>${pill(module.title,'teal')}</div>
+  <div class="dashboard-grid"><section class="card next-lesson"><div class="between"><p class="section-eyebrow">СЛЕДУЮЩИЙ ШАГ</p>${pill(start.tag,'teal')}</div>
   <h2>${esc(start.title)}</h2><p>${esc(start.lead)}</p>
-  <div class="subtle-line"></div><div class="between"><span class="small muted">${module.lessons.length} уроков в модуле</span>${button('Открыть урок',`#/lesson/${start.id}`,true)}</div></section>
+  <div class="subtle-line"></div><div class="between"><span class="small muted">${esc(start.caption)}</span>${button(start.action,start.href,true)}</div></section>
   <section class="card learning-path"><p class="section-eyebrow">КАК ТЫ БУДЕШЬ УЧИТЬСЯ</p>
     <div class="mini-step"><span class="step-dot">01</span><div><strong>Разберись в логике</strong><small>Короткая теория и пример результата</small></div></div>
     <div class="mini-step"><span class="step-dot">02</span><div><strong>Напиши самостоятельно</strong><small>Несколько различных SQL-задач</small></div></div>
@@ -66,12 +116,12 @@ export function renderCourse(state){
 export function renderModule(state,id){
  const m=moduleById[id];if(!m)return renderNotFound();
  const p=skill(state,m);
- const exam=assessments.find(a=>a.after===m.id);
+ const exams=examsAfter(m.id);
  return header('УЧЕБНЫЙ МАРШРУТ / МОДУЛЬ '+esc(m.icon),m.title,m.subtitle,button('К программе','#/course'))+
  `<section class="card panel"><div class="between"><strong>${p.passed} из ${p.total} SQL-задач</strong>${pill(p.percent+'% выполнено',p.percent===100?'teal':'')}</div>
  <div class="progress-track" style="margin:15px 0 22px"><span style="width:${p.percent}%"></span></div>
  <div class="lesson-list">${m.lessons.map((l,i)=>`<a class="${lessonDone(state,l)?'done':''}" href="#/lesson/${l.id}"><span class="lesson-number">${String(i+1).padStart(2,'0')}</span><span>${esc(l.title)}</span><small>${lessonDone(state,l)?'✓ Освоено':l.tasks.length+' SQL-задачи'}</small></a>`).join('')}</div>
- ${exam?`<div class="subtle-line"></div><div class="between"><div><strong>${esc(exam.title)}</strong><p class="small muted">${esc(exam.description)}</p></div>${button('К контрольной',`#/exam/${exam.id}`,true)}</div>`:''}
+ ${exams.map(exam=>`<div class="subtle-line"></div><div class="between"><div><strong>${esc(exam.title)}</strong><p class="small muted">${esc(exam.description)}</p></div>${button(exam.tasks.every(t=>done(state,t.id))?'✓ Сдано':'К контрольной',`#/exam/${exam.id}`,true)}</div>`).join('')}
  </section>`;
 }
 function objective(l,state){
@@ -145,6 +195,7 @@ function taskEditor(state,task,exam=false,withHelp=false){
  return `<section class="card lesson-task" id="task-editor">
   <div class="task-head"><div><p class="task-overline">САМОСТОЯТЕЛЬНЫЙ SQL · ${esc(task.id)}</p><h2>${esc(task.title)}</h2></div>${done(state,task.id)?pill('✓ Решено','teal'):pill('Задача')}</div>
   <p class="task-desc">${esc(task.prompt)}</p>
+  <div id="task-history">${taskHistory(state,task.id)}</div>
   <div class="editor-shell"><div class="editor-top"><span>query.sql · PostgreSQL</span><strong>${state.engineReady?'● Готов к запросам':'○ Инициализация'}</strong></div>
   <textarea class="sql-editor" id="sql-editor" spellcheck="false" autocomplete="off" autocapitalize="off" data-draft="${esc(task.id)}" aria-label="SQL-редактор">${esc(note)}</textarea>
   <div class="editor-shortcuts"><span>Ctrl / Cmd + Enter — проверить</span><span>SQL · read only</span></div></div>
@@ -170,7 +221,17 @@ function renderDifference(details){
 }
 export function renderFeedback(result){
  if(result.loading)return '<div class="feedback info">Выполняем запрос и проверяем результат на двух наборах данных…</div>';
- if(result.error)return `<div class="feedback error"><strong>PostgreSQL вернул ошибку</strong>${esc(result.error)}</div>`;
+ if(result.error){
+ const help={
+  '42601':'Проверь запятые, скобки и порядок частей запроса.',
+  '42703':'Сверь название поля со схемой. Текстовые значения пиши в одинарных кавычках.',
+  '42P01':'Сверь имя таблицы со схемой справа и проверь её псевдоним.',
+  '42702':'Укажи перед названием столбца псевдоним таблицы через точку.',
+  '42803':'Проверь, какие поля задают группу и какие нужно посчитать внутри неё.',
+  '22012':'Проверь строки, в которых знаменатель равен нулю.'
+ }[result.code];
+ return `<div class="feedback error"><strong>${help||'Не удалось выполнить запрос'}</strong>${esc(result.error)}</div>`;
+}
  if(result.passed)return '<div class="feedback success"><strong>Задача зачтена</strong>Запрос дал правильный результат на основном и дополнительном наборе данных. Эквивалентные варианты решения принимаются.</div>';
  if(result.message)return `<div class="feedback ${result.gradeFailed?'error':'info'}"><strong>${result.gradeFailed?'Решение пока не зачтено':'Запрос выполнен'}</strong>${esc(result.message)}${result.gradeFailed?renderDifference(result.details):''}</div>`;
  return '';
@@ -190,7 +251,7 @@ function masteryPanel(state,l){const m=mastery(state.progress,l);return `<sectio
  ${m.grandfathered?'<p class="small muted">Зачёт старой версии сохранён. Появились новые упражнения для дополнительного закрепления.</p>':'<p class="small muted">Отметка чтения сама по себе не подтверждает владение SQL.</p>'}
  <button class="btn small" data-action="read" data-lesson="${l.id}">${m.read?'✓ Материал прочитан':'Отметить прочитанным'}</button></section>`;}
 function schemaPanel(state,scope=''){
- const available=scope==='support.'?SUPPORT_SCHEMA:scope==='inventory.'?INVENTORY_SCHEMA:SCHEMA;
+ const available=examSchemas[scope]|| (scope==='support.'?SUPPORT_SCHEMA:scope==='inventory.'?INVENTORY_SCHEMA:SCHEMA);
  const names=Object.keys(available);
  const name=Object.hasOwn(available,state.schema)?state.schema:names[0];
  const selected=available[name]||[];
@@ -204,6 +265,8 @@ function activeTask(state,l){return l.tasks.find(t=>t.id===state.activeTaskId)||
 export function renderLesson(state,id){
  const l=lessonById[id];if(!l)return renderNotFound();
  const m=moduleById[l.moduleId],t=activeTask(state,l);
+ const pending=l.tasks.find(task=>!done(state,task.id));
+ const exam=m.lessons.at(-1).id===l.id?pendingExam(state,m.id):null;
  const index=lessons.findIndex(lesson=>lesson.id===l.id),previous=lessons[index-1],next=lessons[index+1];
  return `<a class="crumb-link" href="#/module/${m.id}">← Вернуться к модулю «${esc(m.title)}»</a>
  <div class="workspace"><div class="workspace-main">
@@ -222,7 +285,9 @@ export function renderLesson(state,id){
  <div id="lesson-quiz">${quiz(state,l)}</div>
  <div class="lesson-tools">${l.tasks.map((task,i)=>`<button class="tab ${task.id===t.id?'active':''}" data-task-tab="${task.id}">${done(state,task.id)?'✓ ':''}Задача ${i+1}</button>`).join('')}</div>
  ${taskEditor(state,t,false,true)}
- <div class="lesson-nav">${previous?button('← Предыдущий урок',`#/lesson/${previous.id}`):'<span></span>'}${next?button('Следующий урок →',`#/lesson/${next.id}`,true):button('Все задания','#/practice',true)}</div>
+ ${done(state,t.id)&&pending?`<button class="btn primary" data-continue-task="${pending.id}">Дальше · ${esc(pending.title)} →</button>`:
+ !pending&&!lessonDone(state,l)?'<button class="btn primary" data-scroll="lesson-quiz">Заверши урок · ответь на вопрос ↑</button>':''}
+ <div class="lesson-nav">${previous?button('← Предыдущий урок',`#/lesson/${previous.id}`):'<span></span>'}${exam?button('К контрольной →',`#/exam/${exam.id}`,true):next?button('Следующий урок →',`#/lesson/${next.id}`,true):button('К итогам','#/home',true)}</div>
  </div><aside class="workspace-right">${masteryPanel(state,l)}${schemaPanel(state)}<section class="card side-card"><h3>Как решать самостоятельно</h3><p class="small muted" style="line-height:1.9">Сначала прочитай условие, затем напиши SQL без шаблона. Если запрос ошибочный, исправь его и проверь ещё раз. Подсказка доступна, но не заменяет решение.</p></section></aside>
  </div>`;
 }
@@ -246,20 +311,26 @@ export function renderExam(state,id){
  const exam=assessmentById[id];if(!exam)return renderNotFound();
  const task=exam.tasks.find(t=>t.id===state.activeTaskId)||exam.tasks[0];
  const solved=exam.tasks.filter(t=>done(state,t.id)).length;
+ const pending=exam.tasks.find(t=>!done(state,t.id));
+ const next=nextStep(state);
  return `<a class="crumb-link" href="#/review">← Мои навыки</a>`+
  header('НАКОПИТЕЛЬНЫЙ ЭКЗАМЕН',exam.title,exam.description,pill(solved+'/'+exam.tasks.length+' сдано',solved===exam.tasks.length?'teal':''))+
  `<div class="workspace"><div class="workspace-main"><section class="card panel"><p class="section-eyebrow">НЕЗАВИСИМАЯ ПРОВЕРКА</p>
  <p class="muted">Задачи объединяют темы из разных уроков. Экзамен не подсказывает алгоритм и использует изменённые контрольные данные.</p>
  <div class="lesson-tools">${exam.tasks.map((t,i)=>`<button class="tab ${t.id===task.id?'active':''}" data-exam-tab="${t.id}">${done(state,t.id)?'✓ ':''}Задача ${i+1}</button>`).join('')}</div></section>
- ${taskEditor(state,task,true)}</div><aside class="workspace-right">${schemaPanel(state)}<section class="card side-card"><h3>Проверяемые навыки</h3><div class="future-list">${exam.skills.map(s=>`<span>${esc(s)}</span>`).join('')}</div></section></aside></div>`;
+ ${taskEditor(state,task,true)}
+ ${!pending?`<section class="card panel"><h2>Работа сдана</h2><p>${esc(next.title)}</p>${button(next.action,next.href,true)}</section>`:
+ done(state,task.id)?`<button class="btn primary" data-continue-task="${pending.id}">К нерешённой задаче →</button>`:''}</div><aside class="workspace-right">${schemaPanel(state,exam.schemaPrefix)}<section class="card side-card"><h3>Проверяемые навыки</h3><div class="future-list">${exam.skills.map(s=>`<span>${esc(s)}</span>`).join('')}</div></section></aside></div>`;
 }
 export function renderReview(state){
  const exams=assessments.map(a=>({a,p:a.tasks.filter(t=>done(state,t.id)).length}));
  return header('АНАЛИТИКА / ПРОГРЕСС','Твой профиль знаний','Здесь показаны результаты реальной SQL-практики и независимых контрольных, а не количество открытых страниц.')+
+ progressPanel(state)+
  `<section class="card panel" style="margin-bottom:17px"><div class="between"><div><h2 class="panel-title">Вернись к пройденному</h2><p class="small muted">${reviewSkills.filter(x=>reviewStatus(state.progress,x).due).length} навыков ждут повторения. Следующая проверка предлагается через 1, 3, 7 или 30 дней после успешного решения.</p></div>${button('Повторить SQL','#/recall',true)}</div></section>`+
- `<div class="review-grid"><section class="card panel"><h2 class="panel-title">Навыки по модулям</h2>
+ `<div class="review-grid"><section class="card panel"><h2 class="panel-title">Решённые задачи по модулям</h2>
  <div class="skill-list">${modules.map(m=>{const p=skill(state,m);return `<div class="skill-row"><strong>${esc(m.title)}</strong><div class="progress-track"><span style="width:${p.percent}%"></span></div><small>${p.passed}/${p.total}</small></div>`}).join('')}</div></section>
  <section class="card panel"><h2 class="panel-title">Накопительные контрольные</h2>
+ <p class="small muted">Для зачёта каждой работы реши все её задачи. Три рубежа проверяют перенос навыка на новые данные — поездки, продажи билетов и визиты в студию.</p>
  ${exams.map(({a,p})=>`<div class="mini-step"><span class="step-dot">${p===a.tasks.length?'✓':p+'/'+a.tasks.length}</span><div style="flex:1"><strong>${esc(a.title)}</strong><small>${esc(a.description)}</small></div>${button('Открыть',`#/exam/${a.id}`)}</div>`).join('')}
  <div class="feedback info"><strong>Что означает «освоил»?</strong>Чтение, вопрос на понимание и правильный SQL — разные показатели. Контрольная нужна, чтобы проверить использование нескольких навыков вместе.</div></section></div>`;
 }

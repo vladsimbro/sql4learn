@@ -52,7 +52,7 @@ test('Quota failure is visible; a successful later write clears only the write w
  });
 });
 
-test('Corrupt saved JSON is not overwritten on load and its warning survives later successful writes',async()=>{
+test('Navigation preserves unreadable data until explicit restore',async()=>{
  const records=new Map([['sql4learn-progress-v1','{broken json']]);
  await withStorage({value:{getItem:key=>records.get(key)||null,setItem:(key,value)=>records.set(key,value)}},async()=>{
   const {STORAGE_KEY,loadProgress,storeProgress,progressStorageStatus}=await freshProgress();
@@ -64,8 +64,11 @@ test('Corrupt saved JSON is not overwritten on load and its warning survives lat
   assert.match(warning,/резервная копия/);
   progress.completed=['start-1'];
   storeProgress(progress);
+  assert.equal(records.get(STORAGE_KEY),'{broken json');
+  assert.ok(progressStorageStatus().includes(warning));
+  storeProgress(progress,{restore:true});
   assert.deepEqual(JSON.parse(records.get(STORAGE_KEY)).completed,['start-1']);
-  assert.equal(progressStorageStatus(),warning,'Writing new results does not recover the corrupt old results');
+  assert.equal(progressStorageStatus(),'');
  });
 });
 

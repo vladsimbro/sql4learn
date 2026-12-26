@@ -1,9 +1,10 @@
+import {checkpoints} from './checkpoints.js';
 import {modules} from './content.js';
 // Independent cumulative assessments; do not reuse exercises from lessons.
 export const assessments=[
  {id:'checkpoint-1',title:'Контрольная 01 · выборки и фильтрация',after:'filter',description:'Впервые собери несколько изученных конструкций в одном запросе.',skills:['SELECT','WHERE','IN','ORDER BY'],tasks:[
   {id:'checkpoint-1a',title:'Аудит завершённых заказов',prompt:'Отдел качества просит номера, суммы и статусы всех доставленных заказов дороже 1000 рублей. Отсортируй по убыванию суммы, при равенстве — по возрастанию номера.',sql:"SELECT order_id,amount,status FROM orders WHERE status='delivered' AND amount>1000 ORDER BY amount DESC,order_id",ordered:true},
-  {id:'checkpoint-1b',title:'Покупатели для кампании',prompt:'Маркетинг готовит рассылку клиентам из Москвы и Казани. Верни уникальные названия городов подходящих клиентов в алфавитном порядке.',sql:"SELECT DISTINCT city FROM customers WHERE city IN ('Москва','Казань') ORDER BY city",ordered:true}
+  {id:'checkpoint-1b',title:'Покупатели для кампании',prompt:'Маркетинг готовит рассылку клиентам из Москвы, Казани и Перми. Верни уникальные названия городов подходящих клиентов в алфавитном порядке.',sql:"SELECT DISTINCT city FROM customers WHERE city IN ('Москва','Казань','Пермь') ORDER BY city",ordered:true}
  ]},
  {id:'checkpoint-2',title:'Контрольная 02 · метрики и связи',after:'joins',description:'Проверь, что умеешь строить отчёты без потери строк и без фан-аута.',skills:['GROUP BY','HAVING','LEFT JOIN','NULL'],tasks:[
   {id:'checkpoint-2a',title:'Полная сводка магазинов',prompt:'Руководитель хочет видеть каждый магазин, включая магазины без заказов: название, число доставленных заказов delivered и выручку от них revenue. При отсутствии заказов выручка должна быть нулевой.',sql:"SELECT s.store_name,COUNT(o.order_id) FILTER(WHERE o.status='delivered') AS delivered,COALESCE(SUM(o.amount) FILTER(WHERE o.status='delivered'),0) AS revenue FROM stores s LEFT JOIN orders o ON o.store_id=s.store_id GROUP BY s.store_id,s.store_name"},
@@ -15,7 +16,7 @@ export const assessments=[
  ]},
  {id:'checkpoint-3',title:'Контрольная 03 · аналитическое мышление',after:'windows',description:'Незнакомые комбинированные задачи на CTE, окна и бизнес-метрики.',skills:['WITH','ROW_NUMBER','LAG','Aggregation'],tasks:[
   {id:'checkpoint-3a',title:'Самый крупный заказ магазина',prompt:'Для каждого магазина с заказами покажи идентификатор магазина, номер заказа и его сумму — выбирай заказ с максимальной суммой, а при равенстве меньший номер.',sql:"WITH t AS (SELECT store_id,order_id,amount,ROW_NUMBER() OVER(PARTITION BY store_id ORDER BY amount DESC,order_id) AS rn FROM orders) SELECT store_id,order_id,amount FROM t WHERE rn=1"},
-  {id:'checkpoint-3b',title:'Повторные покупки',prompt:'Для каждого покупателя, у которого есть хотя бы два заказа, покажи его идентификатор и количество заказов orders_count. Требуется только одна строка на покупателя.',sql:"SELECT customer_id,COUNT(*) AS orders_count FROM orders GROUP BY customer_id HAVING COUNT(*)>=2"}
+  {id:'checkpoint-3b',title:'Изменение чека',prompt:'По каждому заказу, кроме первого у покупателя, верни customer_id, order_id и изменение суммы относительно предыдущего заказа этого покупателя (текущая минус предыдущая) как delta. Порядок определяют время оформления и затем номер заказа по возрастанию.',sql:"WITH p AS (SELECT customer_id,order_id,amount-LAG(amount) OVER(PARTITION BY customer_id ORDER BY ordered_at,order_id) AS delta FROM orders) SELECT * FROM p WHERE delta IS NOT NULL"}
  ]}
  ,{id:'checkpoint-product',title:'Контрольная · аналитика продукта',after:'product',description:'Независимые задания на события, удержание и конверсию без подсказанного алгоритма.',skills:['Event grain','Cohort retention','CTE','LEFT JOIN','Conversion'],tasks:[
   {id:'checkpoint-product-a',title:'Удержание через месяц',prompt:'По каждой когорте регистрации покажи cohort_month, cohort_size и процент пользователей, совершивших хотя бы одно событие в следующем календарном месяце, retention_pct. Округли процент до двух знаков. Сохрани и когорты без вернувшихся.',sql:"SELECT DATE_TRUNC('month',u.signup_date)::date AS cohort_month,COUNT(DISTINCT u.user_id) AS cohort_size,ROUND(100.0*COUNT(DISTINCT e.user_id) FILTER(WHERE DATE_TRUNC('month',e.event_at)=DATE_TRUNC('month',u.signup_date)+INTERVAL '1 month')/NULLIF(COUNT(DISTINCT u.user_id),0),2) AS retention_pct FROM app_users u LEFT JOIN user_events e ON e.user_id=u.user_id GROUP BY DATE_TRUNC('month',u.signup_date)::date"},
@@ -30,6 +31,7 @@ export const assessments=[
 
 
 ];
+assessments.push(...checkpoints);
 // Keep cumulative exams after the material they actually examine, even when the course is restructured.
 assessments.sort((a,b)=>modules.findIndex(m=>m.id===a.after)-modules.findIndex(m=>m.id===b.after));
 export const assessmentTasks=assessments.flatMap(assessment=>assessment.tasks.map(task=>({...task,assessmentId:assessment.id})));

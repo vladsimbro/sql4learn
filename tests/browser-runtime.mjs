@@ -59,7 +59,7 @@ try{
 
  await page.setViewportSize({width:1400,height:900});
  for(const theme of ['light','dark']){
-  for(const hash of ['#/home','#/lesson/first-query','#/playground']){
+  for(const hash of ['#/home','#/lesson/first-query','#/playground','#/review','#/exam/foundation']){
    await page.evaluate(hash=>{location.hash=hash;},hash);
    await page.locator('h1').waitFor();
    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
